@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["boto3>=1.34", "openpyxl>=3.1"]
+# dependencies = ["boto3>=1.34", "openpyxl>=3.1", "reportlab>=4.0"]
 # ///
 """kensa.py - state manager for AI-assisted AWS Well-Architected reviews.
 
@@ -1490,16 +1490,19 @@ def estimate_risk(items):
         byq[(i["pillar"], i["question_id"])].append(i)
     out = collections.defaultdict(lambda: collections.Counter())
     for (p, q), its in byq.items():
-        if any(not resolved(i) for i in its):   # besides undetermined items, assumed placeholders (✗ set by finalize with no evidence or answer) are unresolved too
-            out[p]["UNRESOLVED"] += 1
-            continue
-        app = [i for i in its if i["verdict"] != "N/A"]
-        if not app:
-            out[p]["NOT_APPLICABLE"] += 1
-            continue
-        sel = sum(1 for i in app if i["verdict"] == "○")
-        out[p]["NONE" if sel == len(app) else "HIGH" if sel == 0 else "MEDIUM"] += 1
+        out[p][question_risk(its)] += 1
     return out
+
+
+def question_risk(its):
+    """Local risk estimate of one question from its items: UNRESOLVED / NOT_APPLICABLE / NONE / MEDIUM / HIGH."""
+    if any(not resolved(i) for i in its):   # besides undetermined items, assumed placeholders (✗ set by finalize with no evidence or answer) are unresolved too
+        return "UNRESOLVED"
+    app = [i for i in its if i["verdict"] != "N/A"]
+    if not app:
+        return "NOT_APPLICABLE"
+    sel = sum(1 for i in app if i["verdict"] == "○")
+    return "NONE" if sel == len(app) else "HIGH" if sel == 0 else "MEDIUM"
 
 
 # Column headers and verdict / confidence / source / route / tier labels of the exports: kensa_i18n.LABELS[lang]
@@ -1588,6 +1591,137 @@ def localize_deep(o, lang):
     return i18n.localize_stored(o, lang)
 
 
+def open_reason(it, t):
+    """Why an item belongs in OpenItems (what to confirm), in the labels ``t``; None when nothing needs confirming."""
+    if it.get("verdict") is None:
+        return (t["oi_undetermined_card"].format(card=it["route"]["card"]) if it["route"].get("card") and it["route"]["ch"][0] == "interview"
+                else t["oi_undetermined_scan"])
+    if it.get("channel") == "assumed":
+        return t["oi_assumed"]
+    if it.get("channel") == "imported":
+        return t["oi_imported"]
+    if lens_text_changed(it):
+        return t["oi_lens_changed"].format(fields=", ".join(t["lens_fields"].get(f, f) for f in it["lens_changed"]["fields"]))
+    if it["route"].get("draft") and it.get("channel") in ("aws", "repo"):
+        return t["oi_draft"]
+    if it.get("basis") == "iac_only":
+        return t["oi_iac_only"]
+    if it.get("channel") == "interview" and it.get("verdict") == "○" and not str(it.get("evidence", "")).startswith("http"):
+        return t["oi_self_reported"]
+    if it.get("confidence") == "L":
+        return t["oi_low_conf"]
+    if is_stale(it):
+        return t["oi_stale"].format(days=age_days(it), limit=STALE_DAYS)
+    return None
+
+
+def action_items(items):
+    """ActionPlan rows: △/✗ items (and prefilled undetermined proposals), by priority, then pillar and question."""
+    act = [i for i in items if i.get("verdict") in ("△", "✗") or (i.get("verdict") is None and i.get("prefilled"))]
+    act.sort(key=lambda i: (i.get("priority") or "P9", pillar_sort_key(i["pillar"]), i["question_id"]))
+    return act
+
+
+def report_data(w, ctx, items, st, lang, mask):
+    """Everything the PDF report shows, already in the labels of ``lang`` (kensa_pdf only lays it out)."""
+    t = i18n.labels(lang)
+    M = mask_accounts if mask else (lambda s: s)
+    loc = lambda s: M(i18n.localize_stored(s or "", lang))
+    F = lambda x: fill(x, ctx, lang)
+
+    def vkey(it):
+        v = it.get("verdict")
+        if v is None:
+            return "undetermined"
+        return "assumed" if it.get("channel") == "assumed" else v
+
+    def tally(its):
+        split = collections.Counter(vkey(i) for i in its)
+        plain = collections.Counter(i.get("verdict") or "undetermined" for i in its)
+        n, und, ass = len(its), plain["undetermined"], split["assumed"]
+        return {"counts": dict(split), "counts_plain": dict(plain), "total": n, "assumed": ass,
+                "recorded_rate": (n - und) / n if n else 0, "confirmed_rate": (n - und - ass) / n if n else 0}
+    est = estimate_risk(items)
+    pillars = []
+    for p in pillars_in(items):
+        its = [i for i in items if i["pillar"] == p]
+        byq = collections.defaultdict(list)
+        for i in its:
+            byq[i["question_id"]].append(i)
+        qrisk = [{"id": q, "title": byq[q][0].get("question_title") or q, "state": question_risk(byq[q])} for q in sorted(byq)]
+        sources = collections.Counter("undetermined" if i.get("verdict") is None else i.get("channel") or "interview" for i in its)
+        pillars.append({"name": p, "ftr": PILLAR_ID.get(p) in FTR_PILLARS, "hri": est[p]["HIGH"], "unresolved": est[p]["UNRESOLVED"],
+                        "questions": len(byq), "qrisk": qrisk, "sources": dict(sources), **tally(its)})
+    rows = []
+    for it in items:
+        status = it.get("action_status")
+        code = (i18n.norm_action_status(status) or status) if status else ACTION_STATUSES[0]
+        rows.append({"pillar": it["pillar"], "question_id": it["question_id"], "question_title": it.get("question_title") or "",
+                     "choice_id": it["choice_id"], "best_practice": it.get("best_practice") or it["choice_id"], "vkey": vkey(it),
+                     "source": ch_label(it, lang) or "-", "confidence": t["conf"].get(it.get("confidence"), ""),
+                     "evidence": loc(it.get("evidence")), "recommendation": loc(it.get("recommendation")),
+                     "effort": it.get("effort") or "", "priority": it.get("priority") or "", "owner": M(it.get("owner") or ""),
+                     "due": it.get("due") or "", "status": t["status"].get(code, code), "reason": open_reason(it, t) or ""})
+    state = st.cards_state()
+    cover = collections.Counter(i["route"].get("card") for i in items if i["route"].get("card"))
+    cards = []
+    for c in load_cards(st)["cards"]:
+        if not cover.get(c["id"]):
+            continue
+        s_ = state.get(c["id"])
+        cards.append({"id": c["id"], "title": F(c["title"]), "covers": cover[c["id"]], "state": t["q_answered"] if s_ else t["q_unanswered"],
+                      "current": t["q_current"][s_["current"]] if s_ else "", "chosen": M(F(s_["chosen"])) if s_ and s_.get("chosen") else ""})
+    meta = w["meta"]
+    service = get_path(ctx, "service.name") or get_path(ctx, "service.description") or "-"
+    lens = f"{meta.get('lens') or '-'} {meta.get('lens_version') or ''}".strip()
+    generated = now_iso().replace("T", " ")[:16]
+    facts = [(t["pdf"]["lens"], lens), (t["pdf"]["mode"], t["mode"][review_mode(w)]), (t["pdf"]["generated"], generated)]
+    wid = meta.get("workload_id") or get_path(ctx, "aws.workload_id")
+    if wid:
+        facts.append((t["pdf"]["workload"], M(str(wid))))
+    context = []
+    for sect in ("service", "team", "business"):
+        flat = []
+
+        def walk(prefix, o):
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    walk(f"{prefix}.{k}", v)
+            elif o not in (None, "", [], {}):
+                flat.append((prefix, json.dumps(o, ensure_ascii=False) if isinstance(o, (list, dict)) else str(i18n.localize_stored(o, lang))))
+        walk(sect, ctx.get(sect) or {})
+        context += [(k, M(v)) for k, v in flat]
+    assumed_label = t["ch"]["assumed"]
+    notes = [t[k].format(assumed=assumed_label) for k in ("note_hri", "note_assumed", "note_rates", "note_ftr")]
+    n_iac = len(iac_only_items(w))
+    if n_iac or review_mode(w) == "iac":
+        notes.append(t["note_iac"].format(n=n_iac, label=t["iac_only"]))
+    ftr = []
+    for p in pillars:
+        if p["ftr"]:
+            ftr.append({"pillar": p["name"], "hri": p["hri"], "unresolved": p["unresolved"],
+                        "state": "not_ready" if p["hri"] else "pending" if p["unresolved"] else "ready"})
+    totals = {"hri": sum(p["hri"] for p in pillars), "open": sum(1 for r in rows if r["reason"]), **tally(items)}
+    tier_count = collections.Counter(tier(i) for i in items)
+    acts = action_items(items)
+    efforts = ["S", "M"] + (["L"] if any((i.get("effort") or "").upper() == "L" for i in acts) else [])
+    cells = collections.defaultdict(list)
+    unset = 0
+    for i in acts:
+        pr, ef = i.get("priority") or "", (i.get("effort") or "").upper()
+        if pr in ("P1", "P2", "P3") and ef in efforts:
+            cells[f"{pr}|{ef}"].append(i["choice_id"])
+        else:
+            unset += 1
+    matrix = {"rows": ["P1", "P2", "P3"], "cols": efforts, "cells": dict(cells), "unset": unset}
+    source_labels = {**t["ch"], "undetermined": t["undetermined"]}
+    return {"labels": t["pdf"], "title": f"{t['pdf']['doc_title']} - {service}", "service": M(service), "facts": facts, "generated": generated,
+            "totals": totals, "total_label": t["sum_total"], "pillars": pillars, "ftr": ftr, "items": rows,
+            "actions": [i["choice_id"] for i in acts], "matrix": matrix, "source_labels": source_labels, "cards": cards, "context": context, "notes": notes,
+            "tiers": [{"label": t["pdf"]["tier_names"][k], "count": tier_count.get(k, 0), "meaning": t["tier_meaning"][k]} for k in ("decide", "draft", "ask")],
+            "masked": bool(mask)}
+
+
 def cmd_export(a, st):
     w = st.work()
     ctx = st.ctx()
@@ -1611,6 +1745,16 @@ def cmd_export(a, st):
                "counts": dict(verdict_counts(items)), "rates": rates(items),
                "items": [item_dict(it, a.mask_account_ids, lang) for it in items]}
         save_json(a.out, doc)
+        print(f"wrote {a.out} ({len(items)} items)")
+        warn_unmasked_export(a)
+        return
+    if a.format == "pdf":
+        try:
+            import kensa_pdf
+        except ImportError:
+            die("reportlab is required for pdf. Run through `uv run …/kensa.py` (it installs reportlab automatically), or `python3 -m pip install reportlab`. "
+                "`--format xlsx` / `csv` do not need it.")
+        kensa_pdf.render(report_data(w, ctx, items, st, lang, a.mask_account_ids), a.out)
         print(f"wrote {a.out} ({len(items)} items)")
         warn_unmasked_export(a)
         return
@@ -1726,26 +1870,7 @@ def cmd_export(a, st):
     wso = wb.create_sheet("OpenItems")
     header(wso, t["oi_hdr"], [18, 36, 40, 8, 16, 8, 60, 20])
     for it in items:
-        reason = None
-        if it.get("verdict") is None:
-            reason = (t["oi_undetermined_card"].format(card=it["route"]["card"]) if it["route"].get("card") and it["route"]["ch"][0] == "interview"
-                      else t["oi_undetermined_scan"])
-        elif it.get("channel") == "assumed":
-            reason = t["oi_assumed"]
-        elif it.get("channel") == "imported":
-            reason = t["oi_imported"]
-        elif lens_text_changed(it):
-            reason = t["oi_lens_changed"].format(fields=", ".join(t["lens_fields"].get(f, f) for f in it["lens_changed"]["fields"]))
-        elif it["route"].get("draft") and it.get("channel") in ("aws", "repo"):
-            reason = t["oi_draft"]
-        elif it.get("basis") == "iac_only":
-            reason = t["oi_iac_only"]
-        elif it.get("channel") == "interview" and it.get("verdict") == "○" and not str(it.get("evidence", "")).startswith("http"):
-            reason = t["oi_self_reported"]
-        elif it.get("confidence") == "L":
-            reason = t["oi_low_conf"]
-        elif is_stale(it):
-            reason = t["oi_stale"].format(days=age_days(it), limit=STALE_DAYS)
+        reason = open_reason(it, t)
         if reason:
             wso.append([it["pillar"], it["choice_id"], it["best_practice"], it.get("verdict") or t["undetermined"], ch_label(it, lang),
                         t["conf"].get(it.get("confidence"), ""), reason, it["route"].get("card") or ""])
@@ -1756,9 +1881,7 @@ def cmd_export(a, st):
     # ---- ActionPlan
     wsa = wb.create_sheet("ActionPlan")
     header(wsa, t["ap_hdr"], [8, 18, 22, 36, 38, 8, 60, 44, 7, 16, 16, 12, 10])
-    act = [i for i in items if i.get("verdict") in ("△", "✗") or (i.get("verdict") is None and i.get("prefilled"))]
-    act.sort(key=lambda i: (i.get("priority") or "P9", pillar_sort_key(i["pillar"]), i["question_id"]))
-    for it in act:
+    for it in action_items(items):
         status = it.get("action_status")
         status_code = (i18n.norm_action_status(status) or status) if status else ACTION_STATUSES[0]    # stored code (or an old Japanese label)
         wsa.append([it.get("priority", ""), it["pillar"], it["question_id"], it["choice_id"], it["best_practice"], it.get("verdict") or t["ap_undetermined"],
@@ -1975,8 +2098,8 @@ def cmd_doctor(a, st):
     v = sys.version_info
     add(v >= (3, 11), "python", f"{v.major}.{v.minor}.{v.micro}" + ("" if v >= (3, 11) else " (3.11 or later is required)"), "NG")
     uv = tool_path("uv")
-    add(bool(uv), "uv", uv or "not found. Recommended: `uv run kensa.py …` fetches boto3 / openpyxl by itself (https://docs.astral.sh/uv/)", "warn")
-    for mod, need in (("boto3", "scan-aws, seed --from-wa-tool, push --apply, precheck"), ("openpyxl", "export --format xlsx")):
+    add(bool(uv), "uv", uv or "not found. Recommended: `uv run kensa.py …` fetches boto3 / openpyxl / reportlab by itself (https://docs.astral.sh/uv/)", "warn")
+    for mod, need in (("boto3", "scan-aws, seed --from-wa-tool, push --apply, precheck"), ("openpyxl", "export --format xlsx"), ("reportlab", "export --format pdf")):
         have = importlib.util.find_spec(mod) is not None
         add(have, mod, "available" if have else f"not importable in this Python (needed for: {need}). " + ("`uv run` installs it on demand." if uv else f"`python3 -m pip install {mod}`, or install uv."), "warn")
     add(bool(tool_path("gh")), "gh", tool_path("gh") or "not found (optional: GitHub settings and activity in scan-repo; files are still read)", "info")
@@ -2023,7 +2146,7 @@ def build_parser():
     s = sp.add_parser("init", help="create the state directory and context.json (--demo: a sandbox with a synthetic checklist, no AWS needed)")
     s.add_argument("--force", action="store_true"); s.add_argument("--demo", action="store_true", help="seed a small synthetic checklist so the whole flow can be tried offline (use a separate --dir)")
     s.set_defaults(fn=cmd_init)
-    s = sp.add_parser("doctor", help="offline environment check (Python, uv, boto3, openpyxl, gh, aws) and the AWS access level in use; shows the next step")
+    s = sp.add_parser("doctor", help="offline environment check (Python, uv, boto3, openpyxl, reportlab, gh, aws) and the AWS access level in use; shows the next step")
     s.set_defaults(fn=cmd_doctor)
 
     s = sp.add_parser("context", help="show or set the review context (service, team, tools, AWS settings, language)"); cs = s.add_subparsers(dest="ctx_cmd", required=True)
@@ -2086,7 +2209,7 @@ def build_parser():
     s = sp.add_parser("finalize", help="set undetermined items to the assumed placeholder (✗, confidence L)")
     s.add_argument("--allow-empty", action="store_true", help="finalize even if nothing has been scanned, recorded or answered yet")
     s.set_defaults(fn=cmd_finalize)
-    s = sp.add_parser("export", help="write the deliverable (xlsx / csv / json) in the active language"); s.add_argument("--format", choices=["xlsx", "csv", "json"], default="xlsx"); s.add_argument("--out", required=True)
+    s = sp.add_parser("export", help="write the deliverable (xlsx / csv / json / pdf report) in the active language"); s.add_argument("--format", choices=["xlsx", "csv", "json", "pdf"], default="xlsx"); s.add_argument("--out", required=True)
     s.add_argument("--mask-account-ids", action="store_true"); s.set_defaults(fn=cmd_export)
 
     s = sp.add_parser("snapshot", help="save the current verdicts to .kensa/history/ (the baseline for a re-review)")

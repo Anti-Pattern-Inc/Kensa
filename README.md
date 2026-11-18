@@ -12,9 +12,9 @@ Use https://github.com/Anti-Pattern-Inc/Kensa to run a Well-Architected (W-A) re
 
 The agent reads this repository, installs the plugin, and starts the review. Agents differ in how much they do on their own; if yours does not install it, or you want to control the install, follow [Get started](#get-started-claude-code).
 
-kensa is an *unofficial*, community-built plugin (Claude Code / Agent Plugins format) that fills in an AWS Well-Architected (W-A) review from the **live environment (read-only), IaC/GitHub (configuration and activity), and business-requirement questions**. It fetches the latest lens (or another lens), asks only what the evidence cannot settle, exports an xlsx with every item filled in, records the answers to the AWS Well-Architected Tool (W-A Tool), and runs a pre-check for the AWS Foundational Technical Review (FTR).
+kensa is an *unofficial*, community-built plugin (Claude Code / Agent Plugins format) that fills in an AWS Well-Architected (W-A) review from the **live environment (read-only), IaC/GitHub (configuration and activity), and business-requirement questions**. It fetches the latest lens (or another lens), asks only what the evidence cannot settle, exports an xlsx with every item filled in (plus a PDF report), records the answers to the AWS Well-Architected Tool (W-A Tool), and runs a pre-check for the AWS Foundational Technical Review (FTR).
 
-> Version 0.3.1. The parts that run offline are covered by automated tests. The AWS scanner was run against one development account, and writing to the W-A Tool was tried on one test workload. What was and was not verified is listed in [Verification status](docs/verification.md).
+> Version 0.4.0. The parts that run offline are covered by automated tests. The AWS scanner was run against one development account, and writing to the W-A Tool was tried on one test workload. What was and was not verified is listed in [Verification status](docs/verification.md).
 
 ## Get started (Claude Code)
 
@@ -28,7 +28,7 @@ Requirement: Python 3.11 or later (`uv` is recommended: it installs the script d
 | Say or run | What happens |
 |---|---|
 | `/kensa:demo` | Try the whole flow on a **synthetic** checklist: no AWS access, nothing to clean up |
-| `/kensa:start` (or "run a Well-Architected review") | Checks your environment, then starts a review: service overview, business questions, scans, decision cards, xlsx |
+| `/kensa:start` (or "run a Well-Architected review") | Checks your environment, then starts a review: service overview, business questions, scans, decision cards, xlsx and PDF report |
 | `/kensa:resume` (add `re-review` for the next round) | Continue where you stopped, or compare against the last review |
 | `/kensa:record` | Record the finished review in the W-A Tool and pre-check the FTR (dry-run first) |
 
@@ -58,7 +58,7 @@ New here? [docs/getting-started.md](docs/getting-started.md) walks through the f
 1. You describe the service once and answer up to **9 business questions** (each with a recommended option).
 2. kensa fetches the latest lens, sorts every item into decided / draft / interview-only, and scans the repository and (if you allow it) the AWS account, **read-only**.
 3. You answer **up to 30 decision cards** for what the evidence did not settle: each a ○/△/✗ choice, with the evidence already found at the top and a recommendation (steps, effort, priority, owner).
-4. You get the xlsx ([Output](#output-xlsx)). Anything nobody confirmed stays `✗ / assumed (needs confirmation)` and is counted apart from the confirmed items.
+4. You get the xlsx and a PDF report ([Output](#output-xlsx)). Anything nobody confirmed stays `✗ / assumed (needs confirmation)` and is counted apart from the confirmed items.
 
 In the first outside trial (Kiro) the agent's own work took about 28 minutes for a whole first review, plus the time you spend answering; the number of questions is the part you control (answer what you know, assume the rest, or limit the cards to some pillars with `cards next --pillar`). You can stop at any point and resume (`/kensa:resume`; Kiro: `/kensa-resume`). Set up Python, uv, the AWS CLI and the read-only role beforehand: [preparation checklist](docs/getting-started.md#0-before-the-day-preparation-checklist).
 
@@ -114,7 +114,7 @@ Requirement: Python 3.11 or later.
 - **Kiro (Power)**: Powers panel → **Add Custom Power** → **Import power from GitHub** (`https://github.com/Anti-Pattern-Inc/Kensa`). From a cloned folder, use **Import power from a folder**. The Power uses the root `plugin.json` and `skills/` (Agent Plugins format) as they are. It activates when the conversation touches a keyword (`well-architected`, `wafr`, `ftr`, `w-a-tool`, `kensa`). One outside trial ran a review on a real Kiro, from the scan to the W-A Tool ([verification](docs/verification.md)). **Kiro shows the skills, not the Claude Code commands**: `/kensa-demo` (= `/kensa:demo`), `/kensa-review` (= `/kensa:start`), `/kensa-resume` (= `/kensa:resume`) and `/kensa-partner-record` (= `/kensa:record`). To cut down on approval prompts, see [getting-started → Kiro](docs/getting-started.md#kiro).
 - **GitHub CLI (`gh skill`; 2.90 or later, preview)**: `gh skill install Anti-Pattern-Inc/Kensa --all --agent claude-code`. `--agent` can also be `kiro-cli`, `codex`, `cursor` and others, and `--scope user` installs for all projects. **Only the four skills under `skills/` are installed** (`kensa-review`, `kensa-partner-record`, `kensa-demo`, `kensa-resume`; the scripts, assets and references live inside `kensa-review`). The `iam/` template, `optional/` and `docs/` are not installed; get them from the repository if you need them. The other three skills use the scripts of `kensa-review`, so install them together with `--all`.
 - **Other Agent Plugins-compatible agents**: they read the same root `plugin.json` and `skills/`.
-- **Script dependencies**: `openpyxl` for the xlsx export and `boto3` for the AWS subcommands. **`uv` is recommended**: the top of `kensa.py` declares the dependencies and the Python version, so `uv run skills/kensa-review/scripts/kensa.py …` fetches them automatically on first run. Without `uv`, run `pip install openpyxl boto3` and use `python3`.
+- **Script dependencies**: `openpyxl` for the xlsx export, `reportlab` for the PDF report and `boto3` for the AWS subcommands. **`uv` is recommended**: the top of `kensa.py` declares the dependencies and the Python version, so `uv run skills/kensa-review/scripts/kensa.py …` fetches them automatically on first run. Without `uv`, run `pip install openpyxl boto3` and use `python3`.
 - **MCP**: an unauthenticated documentation search (`aws-docs`) is bundled (`.mcp.json` / `mcp.json`). A setup that authenticates with IAM and can also call APIs (`optional/aws-mcp.json`) can be added optionally. [docs/aws-mcp.md](docs/aws-mcp.md)
 - **Check your setup**: ask the agent to run `kensa doctor` (an offline check of Python, `uv`, boto3, openpyxl, `gh` and `aws`, with the next step). [docs/getting-started.md](docs/getting-started.md)
 
@@ -132,6 +132,8 @@ The labels below are the English (`en`) ones; with `ja` the same columns and lab
 | Context | The premises (team, tools, business requirements) |
 
 The JSON output (`--format json`) carries, per item, the verdict, source, confidence, evidence, confirmation date, route, priority, due date and action status, plus the lens version, the premises, and the counts and rates (`--mask-account-ids` applies).
+
+The PDF report (`--format pdf`) is for readers who will not open a spreadsheet: a cover with the confirmed / recorded rate, estimated HRI, open items, FTR readiness and the top actions; then the pillar summary with a risk heatmap (one square per question) and where the verdicts come from (live AWS / repository / interview / assumed); the action plan with an effort × priority grid; the open items; the findings by pillar; the decision cards; and the review context. Same data and language as the xlsx; `--mask-account-ids` applies. For Japanese it embeds a TrueType Japanese font when one is found (or set `KENSA_PDF_FONT` to a `.ttf`).
 
 ## Security and handling
 
@@ -179,7 +181,7 @@ Kensa/
 │   │   ├── references/          # phase-*.md (the procedure of each phase), routing table, AWS checks and verdict rules, IaC static-scan and verdict rules, repository signals, verdict vocabulary, business requirements
 │   │   └── scripts/             # kensa.py (state and export) / kensa_scan.py (AWS, repository, IaC, GitHub) / kensa_wa.py (W-A Tool) / kensa_i18n.py (labels and language resolution) / gen_routing_doc.py (maintenance)
 │   └── kensa-partner-record/    # recording to the W-A Tool and the FTR pre-check
-└── tests/                       # offline tests (no boto3 or network needed; the xlsx export tests are skipped without openpyxl)
+└── tests/                       # offline tests (no boto3 or network needed; the xlsx / pdf export tests are skipped without openpyxl / reportlab)
 ```
 
 ## License

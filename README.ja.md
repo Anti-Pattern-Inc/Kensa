@@ -12,9 +12,9 @@ https://github.com/Anti-Pattern-Inc/Kensa をつかって W-A 診断をしてく
 
 エージェントがこのリポジトリを読み、プラグインを入れて、レビューを始めます。どこまで自分でやるかはエージェントによって違います。入らなかった場合や、インストールを自分で制御したい場合は、[始める(Claude Code)](#始めるclaude-code) に従ってください。
 
-kensa は、AWS Well-Architected(W-A)レビューを、**実環境(読み取り専用)・IaC/GitHub(設定と活動実績)・ビジネス要件の質問**から埋める、*非公式*のコミュニティ製プラグイン(Claude Code / Agent Plugins 形式)です。最新のレンズ(別のレンズも可)を取得し、証拠で決まらないことだけを質問し、全項目を埋めた xlsx を出力し、回答を AWS Well-Architected Tool(W-A Tool)に記録し、AWS Foundational Technical Review(FTR)の事前チェックまで行います。
+kensa は、AWS Well-Architected(W-A)レビューを、**実環境(読み取り専用)・IaC/GitHub(設定と活動実績)・ビジネス要件の質問**から埋める、*非公式*のコミュニティ製プラグイン(Claude Code / Agent Plugins 形式)です。最新のレンズ(別のレンズも可)を取得し、証拠で決まらないことだけを質問し、全項目を埋めた xlsx と PDF レポートを出力し、回答を AWS Well-Architected Tool(W-A Tool)に記録し、AWS Foundational Technical Review(FTR)の事前チェックまで行います。
 
-> バージョン 0.3.1。オフラインで動く部分は自動テスト済み。AWS スキャナーは 1 つの開発用アカウントで、W-A Tool への書き込みはテスト用ワークロード 1 つで実機確認した。確認した範囲と未確認の範囲は [検証状況](docs/ja/verification.md) にある。
+> バージョン 0.4.0。オフラインで動く部分は自動テスト済み。AWS スキャナーは 1 つの開発用アカウントで、W-A Tool への書き込みはテスト用ワークロード 1 つで実機確認した。確認した範囲と未確認の範囲は [検証状況](docs/ja/verification.md) にある。
 
 ## 始める(Claude Code)
 
@@ -28,7 +28,7 @@ kensa は、AWS Well-Architected(W-A)レビューを、**実環境(読み取り�
 | 言う / 実行する | 起きること |
 |---|---|
 | `/kensa:demo` | **合成データ**のチェックリストで全体の流れを試す。AWS へのアクセスは不要で、後片付けも要らない |
-| `/kensa:start`(または「Well-Architected レビューをして」) | 環境を確認してから、レビューを始める: サービス概要・ビジネス要件・スキャン・決定カード・xlsx |
+| `/kensa:start`(または「Well-Architected レビューをして」) | 環境を確認してから、レビューを始める: サービス概要・ビジネス要件・スキャン・決定カード・xlsx と PDF レポート |
 | `/kensa:resume`(次の回は `re-review` を付ける) | 止めたところから続ける。または前回のレビューとの差分を見る |
 | `/kensa:record` | 終えたレビューを W-A Tool に記録し、FTR を事前チェックする(まず dry-run) |
 
@@ -58,7 +58,7 @@ GitHub のリポジトリ https://github.com/Anti-Pattern-Inc/Kensa にある、
 1. サービスの概要を 1 回話し、**ビジネス要件の質問(最大 9 問)**に答えます(各問に推奨の選択肢があります)。
 2. kensa が最新のレンズを取得して全項目を 確定 / 下書き / 面談のみ に振り分け、リポジトリと(許可すれば)AWS アカウントを**読み取り専用**でスキャンします。
 3. 証拠で決まらなかった項目について、**最大 30 枚の決定カード**に答えます。各カードは ○/△/✗ の選択で、先頭に検出済みの証拠、そして推奨(手順・工数・優先度・担当)が付きます。
-4. xlsx が出来上がります([出力](#出力xlsx))。誰も確認していない項目は `✗ / 仮置き(要確認)` のままで、確認済みの項目とは別に数えます。
+4. xlsx と PDF レポートが出来上がります([出力](#出力xlsx))。誰も確認していない項目は `✗ / 仮置き(要確認)` のままで、確認済みの項目とは別に数えます。
 
 外部の担当者による最初の試用(Kiro)では、初回のレビュー全体で、エージェントの作業だけで約 28 分かかりました(これに回答の時間が加わります)。自分で調整できるのは質問の数です(知っているものに答え、残りは仮置きにできます。`cards next --pillar` でカードを一部のピラーに絞ることもできます)。どこで止めても、`/kensa:resume`(Kiro では `/kensa-resume`)で再開できます。Python・uv・AWS CLI・読み取り専用ロールは事前に準備してください: [事前準備チェックリスト](docs/ja/getting-started.md#0-当日までに-事前準備チェックリスト)。
 
@@ -114,7 +114,7 @@ GitHub のリポジトリ https://github.com/Anti-Pattern-Inc/Kensa にある、
 - **Kiro(Power)**: Powers パネル → **Add Custom Power** → **Import power from GitHub**(`https://github.com/Anti-Pattern-Inc/Kensa`)。クローンしたフォルダからは **Import power from a folder**。Power はルートの `plugin.json`・`skills/`(Agent Plugins 形式)をそのまま使う。会話でキーワード(`well-architected`、`wafr`、`ftr`、`w-a-tool`、`kensa`)に触れると有効になる。外部の試用 1 件で、Kiro の実機でスキャンから W-A Tool への記録までレビューが動いた([検証状況](docs/ja/verification.md))。**Kiro には Claude Code のコマンドではなくスキルが出る**: `/kensa-demo`(= `/kensa:demo`)、`/kensa-review`(= `/kensa:start`)、`/kensa-resume`(= `/kensa:resume`)、`/kensa-partner-record`(= `/kensa:record`)。承認のプロンプトを減らすには [はじめに → Kiro](docs/ja/getting-started.md#kiro)。
 - **GitHub CLI(`gh skill`。2.90 以降、プレビュー)**: `gh skill install Anti-Pattern-Inc/Kensa --all --agent claude-code`。`--agent` は `kiro-cli`、`codex`、`cursor` などにも変えられ、`--scope user` で全体に入れる。**入るのは `skills/` の 4 つのスキルだけ**(`kensa-review`・`kensa-partner-record`・`kensa-demo`・`kensa-resume`。スクリプト・アセット・参考資料は `kensa-review` の中にある)。`iam/` のテンプレート、`optional/`、`docs/` は入らないので、必要ならリポジトリから取得する。ほかの 3 つは `kensa-review` のスクリプトを使うので、`--all` で入れる。
 - **その他の Agent Plugins 対応エージェント**: 同じルートの `plugin.json`・`skills/` を読む。
-- **スクリプトの依存**: xlsx 出力に `openpyxl`、AWS 系のサブコマンドに `boto3`。**`uv` を勧める**: `kensa.py` の先頭に依存と Python の版を書いてあるので、`uv run skills/kensa-review/scripts/kensa.py …` だけで初回に自動取得して動く。`uv` が無ければ `pip install openpyxl boto3` のうえ `python3` で動く。
+- **スクリプトの依存**: xlsx 出力に `openpyxl`、PDF レポートに `reportlab`、AWS 系のサブコマンドに `boto3`。**`uv` を勧める**: `kensa.py` の先頭に依存と Python の版を書いてあるので、`uv run skills/kensa-review/scripts/kensa.py …` だけで初回に自動取得して動く。`uv` が無ければ `pip install openpyxl boto3` のうえ `python3` で動く。
 - **MCP**: 認証なしのドキュメント検索(`aws-docs`)を同梱している(`.mcp.json` / `mcp.json`)。IAM 認証つきで API も呼べる構成(`optional/aws-mcp.json`)は、任意で追加できる。[docs/aws-mcp.md](docs/ja/aws-mcp.md)
 - **環境の確認**: エージェントに `kensa doctor` の実行を頼む(Python・`uv`・boto3・openpyxl・`gh`・`aws` のオフラインチェックと、次の手順)。[docs/getting-started.md](docs/ja/getting-started.md)
 
@@ -130,6 +130,8 @@ GitHub のリポジトリ https://github.com/Anti-Pattern-Inc/Kensa にある、
 | Context | 前提(チーム・ツール・ビジネス要件) |
 
 JSON 出力(`--format json`)は、項目ごとの判定・確認元・確信度・根拠・確認日・経路・優先度・期限・実施状態と、レンズの版・前提・件数・率を持つ(`--mask-account-ids` が効く)。
+
+PDF レポート(`--format pdf`)は、表計算ソフトを開かない読み手向け。表紙に確認済み率・記録済み率・推定HRI・要確認件数・FTR の準備状況・優先度の高いアクション、続いてピラー別サマリー(質問ごとのリスクのヒートマップと、判定の根拠の出どころ: AWS 実環境・リポジトリ・面談・仮置き)、工数×優先度の図つきの改善アクション、要確認の項目、ピラー別の判定結果、質問カード、レビューの前提。データと言語は xlsx と同じで、`--mask-account-ids` が効く。日本語は TrueType の日本語フォントが見つかれば埋め込む(`KENSA_PDF_FONT` に `.ttf` を指定してもよい)。
 
 ## セキュリティと取り扱い
 
@@ -177,7 +179,7 @@ Kensa/
 │   │   ├── references/          # phase-*.md(各フェーズの手順)・経路表・AWSチェックと判定ルール・IaC の静的スキャンと判定ルール・リポジトリ信号・判定語彙・ビジネス要件
 │   │   └── scripts/             # kensa.py(状態管理・出力)/ kensa_scan.py(AWS・リポジトリ・IaC・GitHub)/ kensa_wa.py(W-A Tool)/ kensa_i18n.py(ラベルと言語の解決)/ gen_routing_doc.py(保守用)
 │   └── kensa-partner-record/    # W-A Tool への記録と FTR 事前チェック
-└── tests/                       # オフラインのテスト(boto3・ネットワーク不要。xlsx 出力のテストは openpyxl が無いと skip)
+└── tests/                       # オフラインのテスト(boto3・ネットワーク不要。xlsx / pdf 出力のテストは openpyxl / reportlab が無いと skip)
 ```
 
 ## ライセンス

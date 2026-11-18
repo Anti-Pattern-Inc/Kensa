@@ -21,13 +21,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install openpyxl (needed by the xlsx tests)
-        run: python -m pip install openpyxl
+      - name: Install openpyxl and reportlab (needed by the xlsx and pdf tests)
+        run: python -m pip install openpyxl reportlab
       - name: Run tests
         run: python -B -m unittest discover -s tests -v
 
   without-openpyxl:
-    name: unittest without openpyxl (xlsx tests are skipped)
+    name: unittest without openpyxl / reportlab (xlsx and pdf tests are skipped)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -22,6 +22,12 @@ except ImportError:
     HAVE_OPENPYXL = False
 # Tests that write an xlsx and read it back need openpyxl; without it they are skipped, not failed
 needs_openpyxl = unittest.skipUnless(HAVE_OPENPYXL, "openpyxl is not installed, skipping (pip install openpyxl)")
+try:
+    import reportlab  # noqa: F401
+    HAVE_REPORTLAB = True
+except ImportError:
+    HAVE_REPORTLAB = False
+needs_reportlab = unittest.skipUnless(HAVE_REPORTLAB, "reportlab is not installed, skipping (pip install reportlab)")
 
 FAKE_KEY = "AK" + "IA" + "ABCDEFGHIJKLMNOP"   # built at runtime so that scanners do not flag this file
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -301,6 +307,46 @@ class Flow(unittest.TestCase):
             rows = list(csv.reader(io.StringIO(read_text(c, "utf-8-sig"))))
             self.assertEqual(len(rows), 13)
             self.assertEqual(rows[0], t["cols"])
+
+    @needs_reportlab
+    def test_export_pdf_report(self):
+        f = os.path.join(self.tmp.name, "a.json")
+        write_json([{"choice_id": "sec_protect_data_rest_encrypt", "verdict": "△", "channel": "aws", "confidence": "H",
+                     "evidence": "account 123456789012: 2 buckets unencrypted", "priority": "P1", "recommendation": "Enable default encryption"}], f)
+        run(["apply", f], self.d)
+        run(["cards", "answer", "C-OPS-OWNERSHIP", "--current", "partial"], self.d)
+        run(["finalize", "--allow-empty"], self.d)
+        for lang in ("en", "ja"):
+            out = os.path.join(self.tmp.name, f"r-{lang}.pdf")
+            code, msg, err = run(["export", "--format", "pdf", "--mask-account-ids", "--out", out], self.d, lang=lang)
+            self.assertEqual(code, 0, msg + err)
+            with open(out, "rb") as fh:
+                blob = fh.read()
+            self.assertTrue(blob.startswith(b"%PDF-"))
+            self.assertGreater(blob.count(b"/Type /Page\n") + blob.count(b"/Type /Page "), 2)   # cover, summary, details at least
+            self.assertNotIn(b"123456789012", blob)
+
+    def test_pdf_report_data_matches_the_summary_counts(self):
+        run(["cards", "answer", "C-OPS-OWNERSHIP", "--current", "partial"], self.d)
+        run(["finalize", "--allow-empty"], self.d)
+        st = kensa.Store(self.d, lang="en")
+        w, ctx = st.work(), st.ctx()
+        items = kensa.active(w)
+        data = kensa.report_data(w, ctx, items, st, "en", False)
+        self.assertEqual(data["totals"]["total"], len(items))
+        self.assertEqual(sum(p["total"] for p in data["pillars"]), len(items))
+        self.assertEqual(sum(data["totals"]["counts"].values()), len(items))
+        self.assertEqual(data["totals"]["counts_plain"].get("✗", 0), data["totals"]["counts"].get("✗", 0) + data["totals"]["assumed"])
+        self.assertEqual({f["pillar"] for f in data["ftr"]}, {p["name"] for p in data["pillars"] if p["ftr"]})
+        self.assertEqual(data["totals"]["open"], sum(1 for it in items if kensa.open_reason(it, i18n.labels("en"))))
+        self.assertEqual(sorted(data["labels"]), sorted(i18n.labels("ja")["pdf"]))
+        est = kensa.estimate_risk(items)
+        for p in data["pillars"]:   # the heatmap agrees with the estimated HRI, and every item has one source
+            self.assertEqual(sum(1 for q in p["qrisk"] if q["state"] == "HIGH"), est[p["name"]]["HIGH"])
+            self.assertEqual(len(p["qrisk"]), p["questions"])
+            self.assertEqual(sum(p["sources"].values()), p["total"])
+        mx = data["matrix"]   # every action is either placed in the effort x priority grid or counted as unset
+        self.assertEqual(sum(len(v) for v in mx["cells"].values()) + mx["unset"], len(data["actions"]))
 
     def test_mask_account_ids(self):
         f = os.path.join(self.tmp.name, "a.json")

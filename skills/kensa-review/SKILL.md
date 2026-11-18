@@ -13,7 +13,7 @@ It does not rebuild the official skill or MCP servers; it **calls** them. This s
 1. Fetching the latest lens (questions and best practices; other lenses work too) and routing each item to an evidence route (AWS / repository / interview).
 2. A read-only scan of the live environment, plus IaC and GitHub configuration and activity record (when AWS cannot be read, `mode iac` proceeds with a static IaC scan only).
 3. **Business-requirement questions**, and interviews through **multiple-choice decision cards with a recommendation** (for organization/process items whose evidence is only a draft, or missing; drafts are pre-filled in the card as "detected evidence", so the user only confirms).
-4. Filling every item's verdict conservatively and exporting it (xlsx / csv) with rationale and confidence.
+4. Filling every item's verdict conservatively and exporting it (xlsx, plus a PDF report; csv / json on request) with rationale and confidence.
 5. Recording answers in the W-A Tool (dry-run by default) and the FTR pre-check → the `kensa-partner-record` skill.
 6. Re-review (diff against the previous run, detecting regressions, re-checking stale evidence) → Phase 5.
 
@@ -69,7 +69,7 @@ Each phase has a reference file with the full procedure. **Read it when you star
 | 1 Latest lens and routing | `seed --from-wa-tool --workload-id …` (or `--from-csv`; `workload-create` if there is no workload); `route-unknown` / `route-apply` for items missing from the routing table; `coverage` | `references/phase-0-1-context-lens.md` |
 | 2 Fill from evidence | `scan-repo`; `auth-check` → **show the account ID and get confirmation** → `scan-aws` (or `scan-iac` in `mode iac`); write verdicts into `answers.json` following the interpretation rules and `apply` it | `references/phase-2-evidence.md` |
 | 3 Decision cards | `cards next -n 3`; present each card in the user's language, recommendation first; `cards answer` | `references/phase-3-cards.md` |
-| 4 Finish and export | `finalize`; `export --format xlsx` (`--mask-account-ids` to share); summarize recorded vs confirmed rate, top P1 items, assumed items; then `kensa-partner-record` if the user wants the W-A Tool / FTR | `references/phase-4-5-export-rereview.md` |
+| 4 Finish and export | `finalize`; `export --format xlsx` and `export --format pdf` (the readable report; `--mask-account-ids` to share both); summarize recorded vs confirmed rate, top P1 items, assumed items; then `kensa-partner-record` if the user wants the W-A Tool / FTR | `references/phase-4-5-export-rereview.md` |
 | 5 Re-review | `snapshot` → `seed` (lens updates) → rescan → `apply` → `diff` (regressions first) | `references/phase-4-5-export-rereview.md` |
 
 **Always fill from evidence before interviewing.** For the standard lens, most items can be settled from AWS and repository evidence, a smaller group only needs a person's confirmation of a draft, and the rest (culture, priorities) only a person can answer; `W coverage` prints the real split for the lens in use.
@@ -99,7 +99,7 @@ Details are in `references/status-mapping.md`.
 
 ## When something fails
 
-- `kensa.py` reports missing boto3 or openpyxl → run `W doctor`; check that you are running through `uv run` (if there is no `uv`, `pip install boto3 openpyxl`). The offline subcommands (seed --from-csv / route / apply / cards / export csv|json) do not need boto3; only xlsx export needs openpyxl.
+- `kensa.py` reports missing boto3 or openpyxl → run `W doctor`; check that you are running through `uv run` (if there is no `uv`, `pip install boto3 openpyxl`). The offline subcommands (seed --from-csv / route / apply / cards / export csv|json) do not need boto3; only xlsx export needs openpyxl, and pdf export needs reportlab.
 - `auth-check` / `scan-aws` ends with **exit code 3** → the credentials cannot be used, or the target differs from `aws.account_ids`. Follow the instructions in the error message (for SSO, `! aws sso login --profile P`). Do not start an AWS scan until it passes.
 - Many `denied` results in `scan-aws` → suggest running again with a role equivalent to `ReadOnlyAccess` + `SecurityAudit` (for things visible only from the management account (Organizations/SCP/billing), leave a note to that effect in OpenItems).
 - Some questions errored in `push` → the errors are shown per question. Questions that succeeded are already updated, so re-running the same command is safe (it overwrites with the same content).
