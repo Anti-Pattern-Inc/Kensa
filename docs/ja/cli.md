@@ -31,7 +31,9 @@ W cards next -n 3 --pillar security,reliability,operationalExcellence   # 指定
 #   「waiting for evidence collection」= カードが待っているスキャンが未実行(または `plan --skip` していない)。待っているスキャン名も出る
 # 別レンズ・新項目: W route-unknown > unknown.json → 分類して routing.json を作る → W route-apply routing.json
 W cards answer C-OPS-OWNERSHIP --current partial --choose recommend
-W finalize && W export --out .kensa/review.xlsx --mask-account-ids   # --format json なら機械可読(csv も可)、--format pdf なら読み物のレポート
+W finalize
+W items --needs-action --priority P1,P2 --limit 15 --json   # 具体的なネクストアクションを書いて W apply actions.json([{"choice_id":…,"recommendation":…}]、判定は不要)
+W export --out .kensa/review.xlsx --mask-account-ids   # --format json なら機械可読(csv も可)、--format pdf なら読み物のレポート
 #   finalize は手つかずのレビュー(スキャン・記録・回答がゼロ)を拒否する。意図してスキャンを飛ばすなら `plan --skip aws,repo`、--allow-empty で強制
 W push --workload-id <workload-id>                       # dry-run(--apply で記録。--exclude-assumed で仮置きを送らない)
 W precheck --workload-id <workload-id> --solution-name "…"             # FTR 事前チェック

@@ -452,9 +452,9 @@ def render(data, out):
         return [Paragraph(f"<font color='#2F4F86'><b>{T(L['services'])}</b></font>  " + T("  ·  ".join(it["services"])), st["cellm"])]
 
     def rec_cell(it, n):
-        rec = it["recommendation"] or ""
-        repeated = it.get("services") and all(x in rec for x in it["services"])   # the generated "check …" text already names them
-        return [P(_short(rec, n) or "-")] + ([] if repeated else svc_line(it))
+        # the action itself is written by the agent (or, as a fallback, already names the services); the coarse per-area service
+        # hints are shown only where nothing has been decided yet (open items that are assumed or undetermined)
+        return [P(_short(it["recommendation"] or "", n) or "-")]
 
     def prio_chip(p):
         p = p or "-"
@@ -628,7 +628,7 @@ def render(data, out):
         rows = [[P(h[0], "th"), P(h[1], "thc"), P(h[2], "th"), P(h[3], "th")]]
         for it in opens:
             rows.append([[P(it["best_practice"], "cellb"), P(it["pillar"] + " · " + it["choice_id"], "cellm")], mark(it["vkey"], 10),
-                         [P(it["source"]), P(it["confidence"], "cellm")], [P(it["reason"])] + svc_line(it)])
+                         [P(it["source"]), P(it["confidence"], "cellm")], [P(it["reason"])] + (svc_line(it) if it["vkey"] in ("assumed", "undetermined") else [])])
         story.append(table(rows, [56 * mm, 11 * mm, 30 * mm, CONTENT_W - 97 * mm]))
     else:
         story.append(P(L["none"], "body"))

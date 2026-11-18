@@ -31,7 +31,9 @@ W cards next -n 3 --pillar security,reliability,operationalExcellence   # only t
 #   "waiting for evidence collection" = a scan the cards depend on has not run (or been skipped with `plan --skip`); it names the scan
 # Another lens or new items: W route-unknown > unknown.json → classify and write routing.json → W route-apply routing.json
 W cards answer C-OPS-OWNERSHIP --current partial --choose recommend
-W finalize && W export --out .kensa/review.xlsx --mask-account-ids   # --format json for machine-readable output (csv is also available); --format pdf for a readable report
+W finalize
+W items --needs-action --priority P1,P2 --limit 15 --json   # write concrete next actions for these, then: W apply actions.json  ([{"choice_id":…,"recommendation":…}], no verdict needed)
+W export --out .kensa/review.xlsx --mask-account-ids   # --format json for machine-readable output (csv is also available); --format pdf for a readable report
 #   finalize refuses an untouched review (nothing scanned, recorded or answered); `plan --skip aws,repo` skips scans on purpose, --allow-empty overrides
 W push --workload-id <workload-id>                       # dry-run (--apply records; --exclude-assumed does not send assumed items)
 W precheck --workload-id <workload-id> --solution-name "…"             # FTR pre-check

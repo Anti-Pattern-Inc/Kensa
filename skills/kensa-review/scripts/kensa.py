@@ -75,7 +75,8 @@ STALE_DAYS = 180                            # evidence recorded this many days a
 MODES = ("both", "iac")
 ACTION_STATUSES = i18n.ACTION_STATUSES      # stored codes: todo | doing | done (labels per locale: kensa_i18n.LABELS[lang]["status"]; the Japanese 未着手 / 対応中 / 完了 are accepted as aliases)
 EN = i18n.labels("en")                      # CLI messages are English only: they use the English labels whatever the export language is
-ACTION_FIELDS = ("owner", "due", "action_status", "priority", "effort")   # improvement-management fields: updatable independently of the verdict and evidence
+ACTION_FIELDS = ("owner", "due", "action_status", "priority", "effort")
+TEXT_UPDATE_FIELDS = ("recommendation", "org_shape")   # may also be updated without a verdict (e.g. concrete next actions written after finalize)   # improvement-management fields: updatable independently of the verdict and evidence
 SECRET_PATTERNS = [
     (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
     # also covers key=value / key: value and JSON API responses ("password": "…", "SessionToken": "…"); a quoted value is removed whole, inner spaces and \" included
@@ -651,10 +652,14 @@ def cmd_apply(a, st):
             n_skip += 1
             continue
         if e.get("verdict") is None:
-            # an update without a verdict (due / action status / owner changes): verdict, source, confidence and evidence time stay as they are
-            if not any(e.get(k) is not None for k in ACTION_FIELDS):
-                die(f"neither a verdict nor a management field ({'/'.join(ACTION_FIELDS)}) was given: {cid}")
+            # an update without a verdict (due / action status / owner changes, or a concrete recommended action written later):
+            # verdict, source, confidence and evidence time stay as they are
+            if not any(e.get(k) is not None for k in ACTION_FIELDS + TEXT_UPDATE_FIELDS):
+                die(f"neither a verdict nor a management field ({'/'.join(ACTION_FIELDS + TEXT_UPDATE_FIELDS)}) was given: {cid}")
             set_action_fields(it, e, cid)
+            for k in TEXT_UPDATE_FIELDS:
+                if e.get(k) is not None:
+                    it[k] = redact(str(e[k]))
             n_ok += 1
             continue
         v = norm_verdict(e.get("verdict"))
@@ -1045,6 +1050,11 @@ def cmd_plan(a, st):
                          f"(verdicts read from IaC use channel=repo, confidence at most M; {len(scan_items)} item(s) on aws/repo routes still undetermined)")
         else:
             steps.append(f"Record verdicts from the scan results (references/aws-readonly-checks.md, repo-signals.md) with `apply answers.json` ({len(scan_items)} item(s) on aws/repo routes still undetermined)")
+    vague = [i for i in items if needs_action_text(i) and i.get("priority") in ("P1", "P2")]
+    if vague:
+        steps.append(f"Write concrete next actions for {len(vague)} P1/P2 item(s) that still have only the generic placeholder: "
+                     "`items --needs-action --priority P1,P2 --limit 15 --json`, then `apply` with "
+                     "[{\"choice_id\": …, \"recommendation\": \"<AWS service + setting + where + how to confirm>\"}] (no verdict needed)")
     if pend:
         steps.append(f"Decision cards: {len(pend)} (`cards next -n 5`): " + ", ".join(c["id"] for c, _ in pend[:6]) + (" ..." if len(pend) > 6 else ""))
     steps.append(f"`finalize` marks undetermined items as '{EN['ch']['assumed']}' (✗); then `export --format xlsx` and `export --format pdf`")
@@ -1226,10 +1236,19 @@ def cmd_items(a, st):
             continue
         if a.area and a.area not in it["route"]["areas"]:
             continue
+        if a.needs_action and not needs_action_text(it):
+            continue
+        if a.priority and (it.get("priority") or "") not in a.priority.split(","):
+            continue
         rows.append({"choice_id": it["choice_id"], "question_id": it["question_id"], "pillar": it["pillar"],
                      "best_practice": it["best_practice"], "description": it["description"] if a.full else it["description"][:160],
                      "channels": it["route"]["ch"], "areas": it["route"]["areas"], "card": it["route"].get("card"),
                      "verdict": it.get("verdict"), "channel": it.get("channel")})
+        if a.needs_action:   # what the agent needs to write a concrete next action
+            rows[-1].update(priority=it.get("priority") or "", effort=it.get("effort") or "", evidence=it.get("evidence") or "",
+                            question_title=it.get("question_title") or "", service_hints=services_for(it, limit=6))
+    if a.needs_action:
+        rows.sort(key=lambda r: (r["priority"] or "P9", pillar_sort_key(r["pillar"]), r["question_id"]))
     rows = rows[: a.limit] if a.limit else rows
     if a.json:
         print(json.dumps(rows, ensure_ascii=False, indent=1))
@@ -1594,14 +1613,22 @@ def services_for(it, limit=4):
     return out[:limit]
 
 
+def needs_action_text(it):
+    """A △/✗ item whose recommended action is empty or still the generic 'needs confirmation' placeholder (finalize writes it).
+    The agent replaces these with concrete actions (`items --needs-action` → `apply`); exports fall back to rec_text's service hint."""
+    if it.get("verdict") not in ("△", "✗"):
+        return False
+    rec = it.get("recommendation") or ""
+    return not rec.strip() or i18n.localize_stored(rec, "en") == i18n.system_text("rec.assumed")
+
+
 def rec_text(it, lang=None, ctx=None):
-    """The recommended action shown in exports: the stored text in ``lang``; the generic 'needs confirmation' placeholder (or nothing,
-    on a △/✗ item) becomes a concrete step that names the AWS services to check."""
+    """The recommended action shown in exports: the stored text in ``lang``. Only when nobody wrote one (needs_action_text) is the
+    generic placeholder replaced by a fallback step that names the AWS services of the item's areas (routing.json area_services)."""
     t = i18n.labels(lang)
     rec = i18n.localize_stored(it.get("recommendation", ""), lang)
     svcs = services_for(it)
-    generic = not rec or it.get("recommendation") == i18n.system_text("rec.assumed") or rec == i18n.system_text("rec.assumed", lang or i18n.active())
-    if not svcs or not generic or (not rec and it.get("verdict") not in ("△", "✗")):
+    if not svcs or not needs_action_text(it):
         return rec
     central = get_path(ctx or {}, "aws.security_setup") == "central" and set((it.get("route") or {}).get("areas") or []) & ORG_WIDE_AREAS
     return t["rec_check"].format(services=", ".join(svcs)) + (t["rec_check_central"] if central else "")
@@ -2260,6 +2287,8 @@ def build_parser():
     s = sp.add_parser("items", help="list items (for recording evidence or per-item interviews)")
     s.add_argument("--unresolved", action="store_true"); s.add_argument("--channel", choices=["aws", "repo", "interview"])
     s.add_argument("--pillar"); s.add_argument("--area"); s.add_argument("--limit", type=int); s.add_argument("--full", action="store_true")
+    s.add_argument("--needs-action", action="store_true", help="△/✗ items whose recommended action is still empty or the generic placeholder, by priority, with service hints (write concrete actions, then `apply`)")
+    s.add_argument("--priority", help="comma-separated priorities, e.g. P1,P2")
     s.add_argument("--json", action="store_true"); s.set_defaults(fn=cmd_items)
 
     s = sp.add_parser("scan-repo", help="collect repository evidence (IaC, CI, documents, GitHub settings and activity)"); s.add_argument("--path", action="append"); s.add_argument("--gh", help="OWNER/REPO (needs the gh CLI)"); s.set_defaults(fn=cmd_scan_repo)

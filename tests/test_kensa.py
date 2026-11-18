@@ -389,6 +389,29 @@ class Flow(unittest.TestCase):
         run(["apply", f, "--force"], self.d)
         self.assertEqual(kensa.rec_text(self.item("sec_protect_data_rest_key_mgmt"), "en"), "Turn on automatic rotation for the 2 customer managed keys")
 
+    def test_agent_writes_next_actions_after_finalize(self):
+        run(["finalize", "--allow-empty"], self.d)
+        code, out, _ = run(["items", "--needs-action", "--json"], self.d)
+        rows = json.loads(out)
+        self.assertTrue(rows)
+        self.assertTrue(all(r["verdict"] in ("△", "✗") for r in rows))
+        self.assertEqual([r["priority"] or "P9" for r in rows], sorted(r["priority"] or "P9" for r in rows))
+        kms = next(r for r in rows if r["choice_id"] == "sec_protect_data_rest_key_mgmt")
+        self.assertIn("AWS KMS (customer managed keys, rotation)", kms["service_hints"])
+        code, out, _ = run(["plan"], self.d)
+        self.assertIn("items --needs-action", out)
+        # a recommendation-only update keeps the verdict, source and confidence
+        before = self.item("sec_protect_data_rest_key_mgmt")
+        f = os.path.join(self.tmp.name, "act.json")
+        write_json([{"choice_id": "sec_protect_data_rest_key_mgmt", "recommendation": "Create a customer managed AWS KMS key with automatic rotation"}], f)
+        code, out, err = run(["apply", f], self.d)
+        self.assertEqual(code, 0, out + err)
+        after = self.item("sec_protect_data_rest_key_mgmt")
+        self.assertEqual((after["verdict"], after["channel"], after["confidence"]), (before["verdict"], before["channel"], before["confidence"]))
+        self.assertEqual(kensa.rec_text(after, "ja"), "Create a customer managed AWS KMS key with automatic rotation")
+        code, out, _ = run(["items", "--needs-action", "--json"], self.d)
+        self.assertNotIn("sec_protect_data_rest_key_mgmt", [r["choice_id"] for r in json.loads(out)])
+
     def test_mask_account_ids(self):
         f = os.path.join(self.tmp.name, "a.json")
         write_json([{"choice_id": "sec_protect_data_rest_encrypt", "verdict": "○", "channel": "aws", "confidence": "H",

@@ -2491,6 +2491,6 @@
     "GitHub releases / deployments"
    ]
   },
-  "_area_services_doc": "Concrete AWS services / features (or tools) per area, shown next to an item's recommended action so the next step names what to check or turn on. Product names, not translated."
+  "_area_services_doc": "Coarse hints: AWS services / features (or tools) per area. The agent writes the real next actions (`items --needs-action` shows these as service_hints); exports use them only as a fallback for items nobody wrote an action for, and in open items that are still undecided. Product names, not translated."
  }
 }
