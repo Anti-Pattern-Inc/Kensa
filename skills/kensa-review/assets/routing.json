@@ -2345,6 +2345,152 @@
    "docs": "repo",
    "loadtest": "repo",
    "gh-activity": "repo"
-  }
+  },
+  "area_services": {
+   "iam": [
+    "IAM Identity Center",
+    "IAM Access Analyzer",
+    "IAM roles (no long-lived access keys)"
+   ],
+   "root": [
+    "Root user MFA",
+    "AWS Organizations centralized root access"
+   ],
+   "org": [
+    "AWS Organizations",
+    "Service control policies (SCPs)",
+    "AWS Control Tower"
+   ],
+   "cloudtrail": [
+    "AWS CloudTrail (organization trail)",
+    "CloudTrail Lake"
+   ],
+   "config": [
+    "AWS Config (recorder + aggregator)",
+    "Config conformance packs"
+   ],
+   "threat-detect": [
+    "Amazon GuardDuty",
+    "AWS Security Hub",
+    "Amazon Inspector",
+    "IAM Access Analyzer"
+   ],
+   "kms": [
+    "AWS KMS (customer managed keys, rotation)",
+    "EBS default encryption"
+   ],
+   "secrets": [
+    "AWS Secrets Manager (rotation)",
+    "SSM Parameter Store"
+   ],
+   "tls": [
+    "AWS Certificate Manager",
+    "ALB / CloudFront TLS policies"
+   ],
+   "network": [
+    "VPC subnets and security groups",
+    "VPC Flow Logs",
+    "AWS Network Firewall"
+   ],
+   "waf": [
+    "AWS WAF (managed rules)",
+    "Amazon CloudFront",
+    "AWS Shield"
+   ],
+   "s3": [
+    "S3 Block Public Access",
+    "S3 default encryption",
+    "Amazon Macie"
+   ],
+   "db": [
+    "Amazon RDS / Aurora (Multi-AZ, PITR)",
+    "Amazon DynamoDB (PITR)"
+   ],
+   "backup": [
+    "AWS Backup (plans, restore testing)",
+    "AWS Backup Vault Lock"
+   ],
+   "multi-az": [
+    "Multi-AZ deployments",
+    "Elastic Load Balancing",
+    "Amazon Route 53 health checks"
+   ],
+   "compute": [
+    "Amazon ECS / AWS Fargate",
+    "AWS Lambda",
+    "Amazon EC2 (Graviton)"
+   ],
+   "container": [
+    "Amazon ECR (image scanning)",
+    "Amazon ECS / EKS"
+   ],
+   "scaling": [
+    "EC2 Auto Scaling / Application Auto Scaling",
+    "AWS Compute Optimizer"
+   ],
+   "quotas": [
+    "Service Quotas (CloudWatch alarms)"
+   ],
+   "observability": [
+    "Amazon CloudWatch (alarms, dashboards, Logs)",
+    "AWS X-Ray / CloudWatch Application Signals"
+   ],
+   "iac-aws": [
+    "AWS CloudFormation (drift detection)",
+    "AWS CDK"
+   ],
+   "cost": [
+    "AWS Budgets",
+    "AWS Cost Explorer / Cost Anomaly Detection",
+    "Cost allocation tags",
+    "Savings Plans"
+   ],
+   "support": [
+    "AWS Support plan (Business or higher)",
+    "AWS Health"
+   ],
+   "resilience": [
+    "AWS Resilience Hub",
+    "AWS Fault Injection Service"
+   ],
+   "ops-process": [
+    "AWS Systems Manager Incident Manager",
+    "Systems Manager OpsCenter / Change Manager"
+   ],
+   "slo": [
+    "CloudWatch Application Signals (SLOs)"
+   ],
+   "iac": [
+    "Terraform / AWS CDK / CloudFormation"
+   ],
+   "ci": [
+    "GitHub Actions (OIDC to AWS)",
+    "branch protection"
+   ],
+   "tests": [
+    "automated tests in CI"
+   ],
+   "deps": [
+    "Dependabot / Renovate"
+   ],
+   "secscan": [
+    "CodeQL / Amazon Inspector code scanning",
+    "secret scanning"
+   ],
+   "review": [
+    "CODEOWNERS",
+    "pull request templates"
+   ],
+   "docs": [
+    "runbooks / ADRs / post-mortems in the repository"
+   ],
+   "loadtest": [
+    "k6 / Distributed Load Testing on AWS"
+   ],
+   "gh-activity": [
+    "GitHub releases / deployments"
+   ]
+  },
+  "_area_services_doc": "Concrete AWS services / features (or tools) per area, shown next to an item's recommended action so the next step names what to check or turn on. Product names, not translated."
  }
 }

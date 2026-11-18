@@ -1,6 +1,6 @@
 # Decisions that the business-requirement questions affect
 
-The 9 questions of `W business show` do not decide the W-A verdicts themselves. They decide the **level of the recommendations** and the **N/A judgments**. The answers are stored in `context.json` (`business.*`).
+The 10 questions of `W business show` do not decide the W-A verdicts themselves. They decide the **level of the recommendations** and the **N/A judgments**. The answers are stored in `context.json` (`business.*`).
 
 | Question (ID) | What the answer changes |
 |---|---|
@@ -11,6 +11,7 @@ The 9 questions of `W business show` do not decide the W-A verdicts themselves. 
 | Traffic `B-TRAFFIC` | The target of autoscaling, queues (buffering), scaling down at night and load tests. With `steady`, an item can sometimes be ○ rather than △ even without scaling (write the reason). |
 | Cost sensitivity `B-BUDGET` | How far to adopt recommendations that raise cost, such as Multi-AZ, DR and monitoring tools. With strict, show the alternative (minimal setup) first. |
 | Environment layout `B-ENVS` | The assessment of account separation, guardrails (SCP) and cost allocation. Judge `single_account_multi_env` as ✗ and recommend separation at P2. |
+| Security accounts outside this account `B-SECURITY-ORG` | Whether to ask for and scan the security / audit, log archive or management account (`scan-aws --label security`), and how to read organization-wide controls (GuardDuty, Security Hub, Config, the organization trail, IAM Identity Center) that this account does not show: with `central`, judge them from the security account's evidence, and never ✗ them only because this account lacks them. Recommended actions for those controls name the account that owns them. With `unknown`, `scan-aws` and `plan` look for signs (an administrator account, Control Tower, delegated administrators, an organization trail) and ask again. |
 | External integrations `B-INTEGRATIONS` | The scope of the external dependency register (card C-REL-DEPENDENCIES), and the questions on idempotency and degraded operation. |
 | Infrastructure-owner availability `B-OPS-CAPACITY` | The effort estimate of recommendations. For `lt10`, show first the recommendations that prefer managed services and automation (guardrails) over manual operating processes. |
 

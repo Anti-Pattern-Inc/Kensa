@@ -58,13 +58,13 @@ Start with a test account and a test workload, and never with an administrator p
 
 Say "run a Well-Architected review" (Claude Code: `/kensa:start`; Kiro: `/kensa-review`; optionally followed by your service overview or site URL). What happens, in order:
 
-1. **You describe the service once** (what it is, who uses it, what data, regulations, team, tools), and answer up to **9 business questions**, each with a recommended option.
+1. **You describe the service once** (what it is, who uses it, what data, regulations, team, tools), and answer up to **10 business questions**, each with a recommended option.
 2. **kensa fetches the lens and sorts every item** into decided / draft / interview-only (`coverage`).
 3. **Scans run** (`scan-repo`, and `scan-aws` or `scan-iac`). The agent shows the AWS account ID first and waits for your OK.
 4. **You answer decision cards** for what the evidence did not settle: at most **30 cards**, each a ○/△/✗ choice with the evidence already found at the top. The agent asks one to three at a time. If you are in a hurry, the agent records the recommended business answers as assumptions, marks what it cannot know as ✗ with a "provisional answer" note, and lists every assumption at the end.
 5. **You get the xlsx** (and optionally the W-A Tool record and the FTR pre-check). Items that nobody confirmed stay `✗ / assumed (needs confirmation)` and are counted separately (confirmed rate), never presented as "confirmed not done".
 
-**How long it takes.** In the first outside trial (Kiro, v0.3.0, [verification](verification.md)) the agent's work alone took about **28 minutes** for the whole review, and `seed` plus a scan of one Region about 6.5 minutes of that; your answers come on top. The number of questions (9 + at most 30) is the part you control: answer the ones you know, assume the rest. **In a time-boxed session, pick the pillars first** and say so, for example:
+**How long it takes.** In the first outside trial (Kiro, v0.3.0, [verification](verification.md)) the agent's work alone took about **28 minutes** for the whole review, and `seed` plus a scan of one Region about 6.5 minutes of that; your answers come on top. The number of questions (10 + at most 30) is the part you control: answer the ones you know, assume the rest. **In a time-boxed session, pick the pillars first** and say so, for example:
 
 > Run the kensa review, but in the next 10 minutes ask me decision cards only for Security, Reliability and Operational Excellence (`cards next --pillar security,reliability,operationalExcellence`). List the other pillars as left for later.
 

@@ -192,6 +192,29 @@
    "implies": "アカウント構成、ガードレール(SCP)、コスト按分、権限設計の評価。"
   },
   {
+   "id": "B-SECURITY-ORG",
+   "title": "このアカウント以外のセキュリティ担当アカウント",
+   "sets": "aws.security_setup",
+   "ask": "このワークロードのセキュリティを、別の AWS アカウントやサービスで(も)管理していますか? たとえば AWS Organizations や AWS Control Tower のセキュリティ/監査アカウント・ログアーカイブアカウント、GuardDuty・Security Hub・AWS Config・IAM Identity Center の委任管理者、組織の CloudTrail 証跡、外部の SIEM など。",
+   "options": [
+    {
+     "key": "this_account",
+     "label": "いいえ: セキュリティのサービスはこのアカウントだけで設定・監視している"
+    },
+    {
+     "key": "central",
+     "label": "はい: 別のアカウント(または組織)で管理している(委任管理者、Control Tower の Audit / Log Archive アカウント、組織の証跡など)"
+    },
+    {
+     "key": "unknown",
+     "label": "分からない(kensa がスキャン結果から兆候を探して、改めて質問する)"
+    }
+   ],
+   "recommend": "unknown",
+   "why": "GuardDuty・Security Hub・Config・CloudTrail・IAM Identity Center を別アカウントで運用していると、設定や検出結果はそちらにあります。このアカウントだけをスキャンすると実施状況を少なく見積もり、項目を誤って ✗ と仮置きすることがあります。",
+   "implies": "セキュリティアカウント(アカウント ID、担当しているサービス、読み取り専用のプロファイル)を聞いてそちらもスキャンするか(`scan-aws --label security`)、組織全体の統制について『このアカウントでは無効』をどう読むか。"
+  },
+  {
    "id": "B-INTEGRATIONS",
    "title": "外部サービス連携",
    "sets": "business.integrations",
@@ -535,7 +558,8 @@
      "依存先台帳(docs/dependencies.md): サービス名/用途/障害時の影響/代替・手動手順",
      "注文・通知送信・決済など副作用のある書き込みに冪等キー(リクエストID+ユニーク制約)",
      "外部HTTP呼び出しに共通のタイムアウト(例: 3〜5秒)・再試行(指数バックオフ+ジッタ、回数上限)",
-     "障害時の縮退(例: メール送信はキューに溜めて後送、機能フラグで当該機能のみ停止)を機能ごとに決める"
+     "障害時の縮退(例: メール送信はキューに溜めて後送、機能フラグで当該機能のみ停止)を機能ごとに決める",
+     "AWS 側の依存は、AWS Health のイベントを Amazon EventBridge ルール → Amazon SNS / AWS Chatbot で {chat} に通知。外部への副作用は Amazon SQS(デッドレターキュー付き)に溜めて再送できるようにする"
     ],
     "effort": "M",
     "priority": "P2",
@@ -764,7 +788,8 @@
      "テンプレ(概要/影響/タイムライン/根本原因(5 Whys)/うまくいったこと/アクション)を docs/postmortems/_template.md に",
      "Sev1/2の発生後、1週間以内に30分で実施。個人を責めない原則を明記",
      "アクションは {ticket} に起票してラベル postmortem を付け、期限と担当を設定",
-     "月次の定例で未完了アクションを確認。学びは {chat} #ops に要約を投稿"
+     "月次の定例で未完了アクションを確認。学びは {chat} #ops に要約を投稿",
+     "AWS Systems Manager Incident Manager を使う場合は、インシデント後の分析(post-incident analysis)のテンプレートから始め、タイムラインとアクションをインシデントの記録から集める"
     ],
     "effort": "S",
     "priority": "P2",

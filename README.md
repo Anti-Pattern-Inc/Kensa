@@ -14,7 +14,7 @@ The agent reads this repository, installs the plugin, and starts the review. Age
 
 kensa is an *unofficial*, community-built plugin (Claude Code / Agent Plugins format) that fills in an AWS Well-Architected (W-A) review from the **live environment (read-only), IaC/GitHub (configuration and activity), and business-requirement questions**. It fetches the latest lens (or another lens), asks only what the evidence cannot settle, exports an xlsx with every item filled in (plus a PDF report), records the answers to the AWS Well-Architected Tool (W-A Tool), and runs a pre-check for the AWS Foundational Technical Review (FTR).
 
-> Version 0.4.0. The parts that run offline are covered by automated tests. The AWS scanner was run against one development account, and writing to the W-A Tool was tried on one test workload. What was and was not verified is listed in [Verification status](docs/verification.md).
+> Version 0.5.0. The parts that run offline are covered by automated tests. The AWS scanner was run against one development account, and writing to the W-A Tool was tried on one test workload. What was and was not verified is listed in [Verification status](docs/verification.md).
 
 ## Get started (Claude Code)
 
@@ -55,7 +55,7 @@ New here? [docs/getting-started.md](docs/getting-started.md) walks through the f
 
 ## What a review looks like
 
-1. You describe the service once and answer up to **9 business questions** (each with a recommended option).
+1. You describe the service once and answer up to **10 business questions** (each with a recommended option).
 2. kensa fetches the latest lens, sorts every item into decided / draft / interview-only, and scans the repository and (if you allow it) the AWS account, **read-only**.
 3. You answer **up to 30 decision cards** for what the evidence did not settle: each a ○/△/✗ choice, with the evidence already found at the top and a recommendation (steps, effort, priority, owner).
 4. You get the xlsx and a PDF report ([Output](#output-xlsx)). Anything nobody confirmed stays `✗ / assumed (needs confirmation)` and is counted apart from the confirmed items.
@@ -177,7 +177,7 @@ Kensa/
 ├── skills/
 │   ├── kensa-review/            # orchestration (Phase 0-5)
 │   │   ├── SKILL.md             # safety rules and the flow (Step 0 + phase table)
-│   │   ├── assets/              # demo_checklist.csv (synthetic, for `init --demo`) / routing.json (routing table + vocabulary) / cards.json (English: 30 decision cards + 9 business questions) / cards.ja.json (Japanese)
+│   │   ├── assets/              # demo_checklist.csv (synthetic, for `init --demo`) / routing.json (routing table + vocabulary) / cards.json (English: 30 decision cards + 10 business questions) / cards.ja.json (Japanese)
 │   │   ├── references/          # phase-*.md (the procedure of each phase), routing table, AWS checks and verdict rules, IaC static-scan and verdict rules, repository signals, verdict vocabulary, business requirements
 │   │   └── scripts/             # kensa.py (state and export) / kensa_scan.py (AWS, repository, IaC, GitHub) / kensa_wa.py (W-A Tool) / kensa_i18n.py (labels and language resolution) / gen_routing_doc.py (maintenance)
 │   └── kensa-partner-record/    # recording to the W-A Tool and the FTR pre-check

@@ -65,7 +65,7 @@ Each phase has a reference file with the full procedure. **Read it when you star
 
 | Phase | What happens | Read |
 |---|---|---|
-| 0 Context and business requirements | Ask for a service overview once (skip what the first message already says); `context set`; the 9 business questions (`business show` / `business answer`); decide whether the live AWS can be read (otherwise `W mode iac` after `seed`). Inferred facts are shown to the user and confirmed before they are recorded | `references/phase-0-1-context-lens.md` |
+| 0 Context and business requirements | Ask for a service overview once (skip what the first message already says); `context set`; the 10 business questions (`business show` / `business answer`; always ask `B-SECURITY-ORG`: is security run from another account (Organizations / Control Tower)?); decide whether the live AWS can be read (otherwise `W mode iac` after `seed`). Inferred facts are shown to the user and confirmed before they are recorded | `references/phase-0-1-context-lens.md` |
 | 1 Latest lens and routing | `seed --from-wa-tool --workload-id …` (or `--from-csv`; `workload-create` if there is no workload); `route-unknown` / `route-apply` for items missing from the routing table; `coverage` | `references/phase-0-1-context-lens.md` |
 | 2 Fill from evidence | `scan-repo`; `auth-check` → **show the account ID and get confirmation** → `scan-aws` (or `scan-iac` in `mode iac`); write verdicts into `answers.json` following the interpretation rules and `apply` it | `references/phase-2-evidence.md` |
 | 3 Decision cards | `cards next -n 3`; present each card in the user's language, recommendation first; `cards answer` | `references/phase-3-cards.md` |

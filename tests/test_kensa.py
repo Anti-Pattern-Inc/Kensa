@@ -348,6 +348,47 @@ class Flow(unittest.TestCase):
         mx = data["matrix"]   # every action is either placed in the effort x priority grid or counted as unset
         self.assertEqual(sum(len(v) for v in mx["cells"].values()) + mx["unset"], len(data["actions"]))
 
+    def test_security_org_question_and_plan_step(self):
+        for cards in (read_json(os.path.join(ASSETS, "cards.json")), read_json(os.path.join(ASSETS, "cards.ja.json"))):
+            self.assertIn("B-SECURITY-ORG", [b["id"] for b in cards["business"]])
+        self.assertIn("security_setup", kensa.missing_business(read_json(os.path.join(self.d, "context.json"))))
+        # signs in this account's scan (a GuardDuty administrator in another account, Control Tower) → plan asks about the security account
+        os.makedirs(os.path.join(self.d, "evidence"), exist_ok=True)
+        write_json({"account": "111111111111", "checks": {
+            "guardduty": {"regions": {"ap-northeast-1": {"status": "ok", "data": {"enabled": True, "administrator_account": "222222222222"}}}},
+            "organizations": {"data": {"in_org": True, "control_tower": True, "delegated_admins": "denied"}}}},
+            os.path.join(self.d, "evidence", "aws-scan.json"))
+        code, out, _ = run(["plan"], self.d)
+        self.assertEqual(code, 0, out)
+        self.assertIn("B-SECURITY-ORG", out)
+        self.assertIn("control tower", out)
+        run(["business", "answer", "B-SECURITY-ORG", "--option", "central"], self.d)
+        run(["context", "set", "aws.security_profile=sec-ro"], self.d)
+        code, out, _ = run(["plan"], self.d)
+        self.assertIn("scan-aws --profile sec-ro --label security", out)
+        write_json({"account": "222222222222", "checks": {}}, os.path.join(self.d, "evidence", "aws-scan-security.json"))
+        code, out, _ = run(["plan"], self.d)
+        self.assertNotIn("--label security", out)
+
+    def test_assumed_items_get_a_next_action_that_names_services(self):
+        run(["finalize", "--allow-empty"], self.d)
+        it = self.item("sec_protect_data_rest_key_mgmt")
+        self.assertIn("AWS KMS (customer managed keys, rotation)", kensa.services_for(it))
+        for lang in ("en", "ja"):
+            txt = kensa.rec_text(it, lang)
+            self.assertIn("AWS KMS", txt)
+            self.assertNotEqual(txt, i18n.SYSTEM_TEXT["rec.assumed"][lang])
+        # with security run from another account, organization-wide controls point there too
+        idm = self.item("sec_identities_enforce_mechanisms")
+        self.assertIn(i18n.labels("en")["rec_check_central"], kensa.rec_text(idm, "en", {"aws": {"security_setup": "central"}}))
+        self.assertNotIn(i18n.labels("en")["rec_check_central"], kensa.rec_text(it, "en", {"aws": {"security_setup": "central"}}))
+        # a written recommendation is kept as it is
+        f = os.path.join(self.tmp.name, "a.json")
+        write_json([{"choice_id": "sec_protect_data_rest_key_mgmt", "verdict": "△", "channel": "aws", "confidence": "H", "evidence": "x",
+                     "recommendation": "Turn on automatic rotation for the 2 customer managed keys"}], f)
+        run(["apply", f, "--force"], self.d)
+        self.assertEqual(kensa.rec_text(self.item("sec_protect_data_rest_key_mgmt"), "en"), "Turn on automatic rotation for the 2 customer managed keys")
+
     def test_mask_account_ids(self):
         f = os.path.join(self.tmp.name, "a.json")
         write_json([{"choice_id": "sec_protect_data_rest_encrypt", "verdict": "○", "channel": "aws", "confidence": "H",
@@ -3124,7 +3165,9 @@ class ExportsPerLocale(Seeded):
             self.assertEqual(by[IDM][8], t["ch"]["interview"])
             self.assertEqual(by["sec_protect_data_rest_key_mgmt"][7:10], ["✗", t["ch"]["assumed"], t["conf"]["L"]])
             self.assertEqual(by["sec_protect_data_rest_key_mgmt"][10], i18n.SYSTEM_TEXT["ev.assumed"][lang])
-            self.assertEqual(by["sec_protect_data_rest_key_mgmt"][12], i18n.SYSTEM_TEXT["rec.assumed"][lang])
+            # the generic placeholder is shown as a concrete step naming the AWS services of the item's areas (kms here)
+            self.assertTrue(by["sec_protect_data_rest_key_mgmt"][12].startswith(i18n.labels(lang)["rec_check"].split("{services}")[0]))
+            self.assertIn("AWS KMS", by["sec_protect_data_rest_key_mgmt"][12])
             self.assertTrue(by[ENC][17].startswith(t["tier"]["decide"] + t["tier_sep"] + t["route"]["aws"]), by[ENC][17])
             if lang == "en":
                 self.assertEqual([c for r in rows for c in r if CJK.search(c)], [])
@@ -3302,7 +3345,7 @@ class StoredDataIsLanguageNeutral(Seeded):
             run(["export", "--format", "csv", "--out", p], self.d, lang=lang)
             by = {r[3]: r for r in csv.reader(io.StringIO(read_text(p, "utf-8-sig")))}
             self.assertEqual(by[IDM][10], i18n.SYSTEM_TEXT["ev.assumed"][lang])
-            self.assertEqual(by[IDM][12], i18n.SYSTEM_TEXT["rec.assumed"][lang])
+            self.assertTrue(by[IDM][12].startswith(i18n.labels(lang)["rec_check"].split("{services}")[0]))   # old Japanese placeholder recognised too
             self.assertEqual(by[ENC][11], i18n.SYSTEM_PREFIX["org.proposal"][lang] + "x")
             j = os.path.join(self.tmp.name, f"old-{lang}.json")
             run(["export", "--format", "json", "--out", j], self.d, lang=lang)

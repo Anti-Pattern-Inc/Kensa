@@ -192,6 +192,29 @@
    "implies": "How to evaluate the account structure, guardrails (SCPs), cost allocation and permission design."
   },
   {
+   "id": "B-SECURITY-ORG",
+   "title": "Security accounts outside this account",
+   "sets": "aws.security_setup",
+   "ask": "Is security for this workload run (also) from another AWS account or service? For example a security / audit account or a log archive account under AWS Organizations or AWS Control Tower, a delegated administrator for GuardDuty, Security Hub, AWS Config or IAM Identity Center, an organization CloudTrail trail, or a third-party SIEM.",
+   "options": [
+    {
+     "key": "this_account",
+     "label": "No: security services are set up and watched in this account only"
+    },
+    {
+     "key": "central",
+     "label": "Yes: another account (or the organization) runs them, e.g. a delegated administrator, Control Tower's Audit / Log Archive accounts, an organization trail"
+    },
+    {
+     "key": "unknown",
+     "label": "Not sure (kensa looks for signs in the scan and asks again)"
+    }
+   ],
+   "recommend": "unknown",
+   "why": "When GuardDuty, Security Hub, Config, CloudTrail or IAM Identity Center are run from a separate account, their settings and findings live there. Scanning only this account then under-reports what is in place, and items can be wrongly assumed ✗.",
+   "implies": "Whether to ask for the security account (its ID, which services it runs, a read-only profile) and scan it too (`scan-aws --label security`), and how to read 'not enabled here' for organization-wide controls."
+  },
+  {
    "id": "B-INTEGRATIONS",
    "title": "External service integrations",
    "sets": "business.integrations",
@@ -535,7 +558,8 @@
      "Dependency register (docs/dependencies.md): service name, purpose, impact when it fails, fallback or manual procedure",
      "Idempotency keys (request ID plus a unique constraint) on writes with side effects, such as orders, notifications and payments",
      "A shared timeout (for example 3-5 seconds) and retry policy (exponential backoff with jitter, capped attempts) for outbound HTTP calls",
-     "Decide per feature how it degrades during an outage (for example, queue emails and send them later, or switch off just that feature with a feature flag)"
+     "Decide per feature how it degrades during an outage (for example, queue emails and send them later, or switch off just that feature with a feature flag)",
+     "For AWS-side dependencies, subscribe to AWS Health events with an Amazon EventBridge rule → Amazon SNS / AWS Chatbot to {chat}, and buffer outbound side effects in Amazon SQS (with a dead-letter queue) so they can be resent"
     ],
     "effort": "M",
     "priority": "P2",
@@ -764,7 +788,8 @@
      "Put a template (summary / impact / timeline / root cause (5 Whys) / what went well / actions) at docs/postmortems/_template.md",
      "Hold the review within a week after a Sev1/2, for 30 minutes. State the principle of not blaming individuals",
      "File actions in {ticket} with the label postmortem, and set due dates and owners",
-     "Check unfinished actions at the monthly meeting. Post a short summary of the learnings in #ops on {chat}"
+     "Check unfinished actions at the monthly meeting. Post a short summary of the learnings in #ops on {chat}",
+     "If you use AWS Systems Manager Incident Manager, start from its post-incident analysis template so the timeline and actions are collected from the incident record"
     ],
     "effort": "S",
     "priority": "P2",

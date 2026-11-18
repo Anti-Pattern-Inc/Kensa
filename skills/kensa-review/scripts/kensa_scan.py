@@ -949,7 +949,28 @@ def _org(S):
         out["scp_count"] = len(o.list_policies(Filter="SERVICE_CONTROL_POLICY").get("Policies", []))
     except Exception as e:  # noqa: BLE001
         out["scp_count"] = classify_error(e)[0]
+    # Who runs security for the organization. Delegated administrators are listed only from the management account
+    # (or a delegated Organizations admin); a member account gets `denied`, which is expected, not a gap.
+    try:
+        admins = S.pages(o, "list_delegated_administrators", "DelegatedAdministrators")
+        out["delegated_admins"] = []
+        for d_ in admins[:10]:
+            svcs = o.list_delegated_services_for_account(AccountId=d_["Id"]).get("DelegatedServices", [])
+            out["delegated_admins"].append({"account": d_["Id"], "services": sorted(x.get("ServicePrincipal", "") for x in svcs)})
+    except Exception as e:  # noqa: BLE001
+        out["delegated_admins"] = classify_error(e)[0]
+    out["control_tower"] = _control_tower(S)
     return out
+
+
+def _control_tower(S):
+    """True when the account is enrolled in AWS Control Tower (its execution role exists), False when not, or a status string."""
+    try:
+        S.g("iam").get_role(RoleName="AWSControlTowerExecution")
+        return True
+    except Exception as e:  # noqa: BLE001
+        st = classify_error(e)[0]
+        return False if st == "not_enabled" else st
 
 
 @check("iam_account", "iam,root")
@@ -1052,14 +1073,28 @@ def _gd(S, r):
     if not ids:
         return {"enabled": False}
     d = g.get_detector(DetectorId=ids[0])
-    return {"enabled": d.get("Status") == "ENABLED", "features_enabled": sorted(f["Name"] for f in d.get("Features", []) if f.get("Status") == "ENABLED")}
+    out = {"enabled": d.get("Status") == "ENABLED", "features_enabled": sorted(f["Name"] for f in d.get("Features", []) if f.get("Status") == "ENABLED")}
+    out["administrator_account"] = _admin_account(lambda: g.get_administrator_account(DetectorId=ids[0]))
+    return out
+
+
+def _admin_account(call):
+    """The account that administers this one for a security service (a delegated admin in another account), None when there is none,
+    or a status string when it could not be read."""
+    try:
+        r = call()
+    except Exception as e:  # noqa: BLE001
+        st = classify_error(e)[0]
+        return None if st == "not_enabled" else st
+    return ((r or {}).get("Administrator") or {}).get("AccountId")
 
 
 @check("securityhub", "threat-detect", "regional")
 def _sh(S, r):
     sh = S.c("securityhub", r)
     sh.describe_hub()
-    return {"subscribed": True, "standards": [_standard_name(s.get("StandardsArn", "")) for s in sh.get_enabled_standards().get("StandardsSubscriptions", [])]}
+    return {"subscribed": True, "standards": [_standard_name(s.get("StandardsArn", "")) for s in sh.get_enabled_standards().get("StandardsSubscriptions", [])],
+            "administrator_account": _admin_account(sh.get_administrator_account)}
 
 
 def _standard_name(arn):
@@ -1562,3 +1597,26 @@ def run_aws_scan(session, regions, limit=LIMIT, only=None):
 
 def _now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def security_org_signs(res):
+    """Signs, in an aws-scan result, that security is run from another account: a list of (sign, account or None), without repeats."""
+    checks = (res or {}).get("checks", {})
+    own = (res or {}).get("account")
+
+    def regional(cid):
+        return [(v or {}).get("data") or {} for v in ((checks.get(cid) or {}).get("regions") or {}).values() if (v or {}).get("status") == "ok"]
+    signs = []
+    for cid in ("guardduty", "securityhub"):
+        for d in regional(cid):
+            acct = d.get("administrator_account")
+            if isinstance(acct, str) and acct.isdigit() and acct != own:
+                signs.append((f"{cid} administrator", acct))
+    org = (checks.get("organizations") or {}).get("data") or {}
+    if org.get("control_tower") is True:
+        signs.append(("control tower", None))
+    if isinstance(org.get("delegated_admins"), list):
+        signs += [("delegated administrator", d.get("account")) for d in org["delegated_admins"] if d.get("account") != own]
+    if any(t.get("org_trail") for d in regional("cloudtrail") for t in (d.get("trails") or [])):
+        signs.append(("organization trail", None))
+    return list(dict.fromkeys(signs))

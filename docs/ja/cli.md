@@ -23,6 +23,7 @@ W scan-repo --path . --gh owner/repo              # IaC・文書・GitHub の設
 W context set aws.profile=kensa-scan aws.wa_profile=kensa-wa     # 読む用 / W-A Tool に触る用(wa_profile は任意)
 W auth-check                                      # 認証と接続先アカウントの確認(STS のみ。通らなければ終了コード 3)。W-A Tool 側は --for wa
 W scan-aws --profile kensa-scan                   # 読み取り専用(37チェック)。リージョンは aws.regions から。または --regions ap-northeast-1
+W scan-aws --profile sec-ro --label security --only organizations,guardduty,securityhub,config,cloudtrail   # セキュリティを別アカウントで管理している場合(B-SECURITY-ORG)。aws-scan-security.json に別に保存
 # AWS を読めない場合は scan-aws の代わりに: W mode iac → W scan-iac --path .   (確信度は M まで。『IaC(実環境未確認)』と出る)
 #   → エージェントが解釈ルールに従い判定を書いて: W apply answers.json
 W cards next -n 3                                 # 確定しなかった項目の質問カード(検出済みの証拠つき)

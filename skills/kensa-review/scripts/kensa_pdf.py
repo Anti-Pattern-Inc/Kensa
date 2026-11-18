@@ -446,6 +446,16 @@ def render(data, out):
                                 ("RIGHTPADDING", (0, 0), (-1, -1), 1.5), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
         return tb
 
+    def svc_line(it):
+        if not it.get("services"):
+            return []
+        return [Paragraph(f"<font color='#2F4F86'><b>{T(L['services'])}</b></font>  " + T("  ·  ".join(it["services"])), st["cellm"])]
+
+    def rec_cell(it, n):
+        rec = it["recommendation"] or ""
+        repeated = it.get("services") and all(x in rec for x in it["services"])   # the generated "check …" text already names them
+        return [P(_short(rec, n) or "-")] + ([] if repeated else svc_line(it))
+
     def prio_chip(p):
         p = p or "-"
         col = PRIO_COLOR.get(p, MUTED)
@@ -501,7 +511,7 @@ def render(data, out):
     if top:
         rows = [[prio_chip(it["priority"]), mark(it["vkey"], 10),
                  [P(it["best_practice"], "cellb"), P(it["pillar"] + "  ·  " + it["choice_id"], "cellm")],
-                 P(_short(it["recommendation"], 150))] for it in top]
+                 rec_cell(it, 150)] for it in top]
         story.append(table(rows, [12 * mm, 8 * mm, 62 * mm, CONTENT_W - 82 * mm], header=False))
     else:
         story.append(P(L["none"], "body"))
@@ -603,7 +613,7 @@ def render(data, out):
         rows = [[P(h[0], "thc"), P(h[1], "th"), P(h[2], "thc"), P(h[3], "th"), P(h[4], "thc"), P(h[5], "th"), P(h[6], "th")]]
         for it in acts:
             rows.append([prio_chip(it["priority"]), [P(it["best_practice"], "cellb"), P(it["pillar"] + " · " + it["choice_id"], "cellm")],
-                         mark(it["vkey"], 10), P(_short(it["recommendation"], 420)), P(it["effort"] or "-", "c"),
+                         mark(it["vkey"], 10), rec_cell(it, 420), P(it["effort"] or "-", "c"),
                          [P(it["owner"] or L["unassigned"]), P(it["due"] or "", "cellm")], P(it["status"])])
         story.append(table(rows, [11 * mm, 42 * mm, 9 * mm, CONTENT_W - 106 * mm, 9 * mm, 22 * mm, 13 * mm],
                            extra=[("ALIGN", (2, 1), (2, -1), "CENTER")]))
@@ -618,7 +628,7 @@ def render(data, out):
         rows = [[P(h[0], "th"), P(h[1], "thc"), P(h[2], "th"), P(h[3], "th")]]
         for it in opens:
             rows.append([[P(it["best_practice"], "cellb"), P(it["pillar"] + " · " + it["choice_id"], "cellm")], mark(it["vkey"], 10),
-                         [P(it["source"]), P(it["confidence"], "cellm")], P(it["reason"])])
+                         [P(it["source"]), P(it["confidence"], "cellm")], [P(it["reason"])] + svc_line(it)])
         story.append(table(rows, [56 * mm, 11 * mm, 30 * mm, CONTENT_W - 97 * mm]))
     else:
         story.append(P(L["none"], "body"))

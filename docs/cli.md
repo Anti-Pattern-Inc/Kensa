@@ -15,7 +15,7 @@ W doctor                                          # offline environment check (P
 #   W --dir .kensa-demo init --demo   →   W --dir .kensa-demo cards next   →   ...
 W init                                            # (if .kensa/ already holds a review, it says how far it got and points to `plan`)
 W context set service.name="…" team.size=4 tools.chat=Slack aws.regions='["ap-northeast-1"]' repo.github=owner/repo
-W business show                                   # the 9 business-requirement questions (with recommendations)
+W business show                                   # the 10 business-requirement questions (with recommendations)
 W business answer B-CRITICALITY --option high
 W seed --from-wa-tool --workload-id <workload-id>   # the workload's lens (warns if it is not the current version; or --from-csv). The ID is 32 hex digits (printed by `workload-create`)
 W coverage                                        # breakdown: decided / draft / interview only
@@ -23,6 +23,7 @@ W scan-repo --path . --gh owner/repo              # IaC, documents, GitHub setti
 W context set aws.profile=kensa-scan aws.wa_profile=kensa-wa     # profile for reading / profile for the W-A Tool (wa_profile is optional)
 W auth-check                                      # check credentials and the target account (STS only; exit code 3 if it fails). For the W-A Tool side: --for wa
 W scan-aws --profile kensa-scan                   # read-only (37 checks); Regions come from aws.regions, or pass --regions ap-northeast-1
+W scan-aws --profile sec-ro --label security --only organizations,guardduty,securityhub,config,cloudtrail   # security run from another account (B-SECURITY-ORG): saved apart as aws-scan-security.json
 # If you cannot read AWS, instead of scan-aws: W mode iac → W scan-iac --path .   (Confidence up to Medium; shown as 'IaC (live environment not verified)')
 #   → the agent writes verdicts following the interpretation rules, then: W apply answers.json
 W cards next -n 3                                 # decision cards for items that were not decided (with the evidence already found)

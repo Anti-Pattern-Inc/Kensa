@@ -5,6 +5,7 @@ The checks that `W scan-aws` runs, and **guidelines** for deciding ○/△/✗ f
 ## Ground rules
 
 - Recommended role: `ReadOnlyAccess` + `SecurityAudit`, with the extra Deny for calls that fetch values (`W iam-policy --kind scan-deny` prints the JSON), plus `ce:Get*` / `ce:List*`, `budgets:ViewBudget`, `support:DescribeSeverityLevels`, `compute-optimizer:GetEnrollmentStatus`, `ssm-incidents:List*`, `ssm-contacts:List*`, `resiliencehub:List*`, `fis:List*`, `application-signals:ListServiceLevelObjectives`.
+- **Security run from another account**: an `administrator_account` on `guardduty` / `securityhub`, `control_tower: true`, `delegated_admins`, or an organization trail means the controls are (also) run from a security / audit, log archive or management account. A member account then shows the detector but not the organization-wide settings (auto-enable for new accounts, finding aggregation, the Config aggregator, Identity Center). Ask about that account (`B-SECURITY-ORG`) and scan it with `scan-aws --label security`; judge organization-wide controls from that scan (`aws-scan-security.json`), and never ✗ an item only because this account does not show it.
 - Organizations (SCP), billing, Cost Explorer, and Budgets may be visible only from the **management account**. If they are not visible, the status is `denied` / `not_enabled`. In that case the verdict is "cannot be confirmed": write the reason in `evidence` and send it to `OpenItems` (ask the management-account owner).
 - A `scan-aws` result holds only counts, flags, and short samples. Secret values, object contents, and user names are never stored.
 - Statuses: `ok` / `denied` (not enough permission) / `not_enabled` (service not enabled or not subscribed; in most cases this is evidence that the practice is not in place) / `error` / `blocked`. `not_enabled` may be used as **"not enabled" = grounds for ✗ (confidence H)**. `denied` and `error` are not grounds for anything.
@@ -15,15 +16,15 @@ The checks that `W scan-aws` runs, and **guidelines** for deciding ○/△/✗ f
 | check id | scope | main output | areas |
 |---|---|---|---|
 | `identity` | global | account, principal_type | org, iam |
-| `organizations` | global | in_org, is_management_account, scp_count | org |
+| `organizations` | global | in_org, is_management_account, scp_count, delegated_admins (account + services; `denied` from a member account, which is normal), control_tower (the account has the `AWSControlTowerExecution` role) | org |
 | `iam_account` | global | root_mfa_enabled, root_access_keys_present, password_policy, users/roles/groups | iam, root |
 | `iam_users` | global | users_total, users_with_active_keys, active_keys_older_than_90d, console_users_without_mfa | iam |
 | `federation` | global | oidc_providers, github_actions_oidc, saml_providers, identity_center_instances | iam, iac-aws |
 | `access_analyzer` | regional | analyzers(type/status) | threat-detect, iam |
 | `cloudtrail` | regional | trails(multi_region, log_validation, kms, org_trail, is_logging, home_region, shadow) — includes multi-Region and organization trails whose home is another Region or the management account (`shadow`); `is_logging` can be null for an organization trail read from a member account | cloudtrail |
 | `config` | regional | recorders, recording, all_supported, rules, conformance_packs | config |
-| `guardduty` | regional | enabled, features_enabled | threat-detect |
-| `securityhub` | regional | subscribed, standards | threat-detect |
+| `guardduty` | regional | enabled, features_enabled, administrator_account (the delegated administrator, when another account manages this one) | threat-detect |
+| `securityhub` | regional | subscribed, standards, administrator_account | threat-detect |
 | `inspector` | regional | ec2/ecr/lambda status | threat-detect, compute |
 | `macie` | regional | status | threat-detect, s3 |
 | `kms` | regional | customer_managed_keys, with_rotation | kms |

@@ -95,7 +95,10 @@ CONTEXT_TEMPLATE = {
     "business": {"criticality": None, "availability_target": None, "data_sensitivity": [], "compliance": [],
                  "traffic": None, "budget_sensitivity": None, "integrations": "", "ftr_target": False, "rto": None, "rpo": None},
     "aws": {"profile": None, "wa_profile": None, "regions": [], "account_ids": [], "workload_id": None, "lens": "wellarchitected",
-            "environments": None, "solution_name": None},
+            "environments": None, "solution_name": None,
+            "security_setup": None,      # this_account | central | unknown (B-SECURITY-ORG)
+            "security_accounts": [],     # [{"account": "…", "role": "security|log-archive|management|siem", "services": ["guardduty", …]}]
+            "security_profile": None},   # read-only profile for the security account (scan-aws --profile … --label security)
     "repo": {"paths": ["."], "github": None},
     "answers": {"business": {}},
 }
@@ -973,7 +976,32 @@ def missing_business(ctx):
     for k in ("data_sensitivity", "compliance"):
         if not get_path(ctx, f"business.{k}"):
             miss.append(k)
+    if not get_path(ctx, "aws.security_setup"):
+        miss.append("security_setup")
     return miss
+
+
+def security_org_step(st, ctx):
+    """A plan step about security run from another account (B-SECURITY-ORG), or None."""
+    import kensa_scan
+    setup = get_path(ctx, "aws.security_setup")
+    scan = load_json(os.path.join(st.p_ev, "aws-scan.json"), {}) or {}
+    signs = kensa_scan.security_org_signs(scan)
+    has_sec_scan = os.path.exists(os.path.join(st.p_ev, "aws-scan-security.json"))
+    if signs and setup != "central":
+        shown = ", ".join(f"{k} {mask_accounts(v)}" if v else k for k, v in signs[:4])
+        return (f"The scan shows that security may be run from another account ({shown}). Ask the user about the security / log archive "
+                "account (`business answer B-SECURITY-ORG --option central`, then `context set aws.security_accounts=…`); "
+                "do not record organization-wide controls as ✗ just because this account does not show them")
+    if setup == "central" and not has_sec_scan:
+        prof = get_path(ctx, "aws.security_profile")
+        if prof:
+            return (f"Scan the security account too: `scan-aws --profile {prof} --label security --only "
+                    "organizations,guardduty,securityhub,config,access_analyzer,cloudtrail,inspector,macie` (saved apart from this account's scan)")
+        return ("Security is run from another account (B-SECURITY-ORG = central): ask for that account's ID, the services it runs and a "
+                "read-only profile (`context set aws.security_accounts=… aws.security_profile=…`), then `scan-aws --label security`. "
+                "Without access, ask its owner for evidence (screenshots, exported findings) and keep those items in OpenItems")
+    return None
 
 
 def cmd_plan(a, st):
@@ -1007,6 +1035,9 @@ def cmd_plan(a, st):
     elif any("aws" in i["route"]["ch"] for i in items) and "aws" not in sc:
         steps.append("Read-only AWS scan with `scan-aws --profile P [--regions ap-northeast-1]` "
                      "(--regions defaults to `aws.regions` in the context; run `auth-check` first; or `plan --skip aws`)")
+    sec_step = None if iac else security_org_step(st, ctx)
+    if sec_step:
+        steps.append(sec_step)
     scan_items = [i for i in items if not resolved(i) and i["route"]["ch"][0] != "interview"]
     if any(not v.get("skipped") for v in sc.values()) and scan_items:      # skipped scans produced nothing to interpret
         if iac:
@@ -1016,7 +1047,7 @@ def cmd_plan(a, st):
             steps.append(f"Record verdicts from the scan results (references/aws-readonly-checks.md, repo-signals.md) with `apply answers.json` ({len(scan_items)} item(s) on aws/repo routes still undetermined)")
     if pend:
         steps.append(f"Decision cards: {len(pend)} (`cards next -n 5`): " + ", ".join(c["id"] for c, _ in pend[:6]) + (" ..." if len(pend) > 6 else ""))
-    steps.append(f"`finalize` marks undetermined items as '{EN['ch']['assumed']}' (✗); then `export --format xlsx`")
+    steps.append(f"`finalize` marks undetermined items as '{EN['ch']['assumed']}' (✗); then `export --format xlsx` and `export --format pdf`")
     steps = [f"{n}. {t}" for n, t in enumerate(steps, 1)]
     tiers = collections.Counter(tier(i) for i in items)
     lens_status = w["meta"].get("lens_status")
@@ -1422,12 +1453,28 @@ def cmd_scan_aws(a, st):
     session, _ = check_auth(a, st, regions)
     res = kensa_scan.run_aws_scan(session, regions, limit=a.limit, only=set(a.only.split(",")) if a.only else None)
     os.makedirs(st.p_ev, exist_ok=True)
-    save_json(os.path.join(st.p_ev, "aws-scan.json"), res)
+    label = a.label
+    if label and not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", label):
+        die("--label must be lowercase letters, digits and hyphens (e.g. security, log-archive)")
+    path = os.path.join(st.p_ev, f"aws-scan-{label}.json" if label else "aws-scan.json")
+    if label:
+        res["label"] = label
+    save_json(path, res)
     w = st.work()
-    w["meta"].setdefault("scans", {})["aws"] = {"at": now_iso(), "regions": regions}
+    if label:   # another account (e.g. the security account): kept apart, and it does not stand in for this account's scan
+        w["meta"].setdefault("scans_extra", {})[label] = {"at": now_iso(), "regions": regions, "account": mask_accounts(str(res.get("account") or ""))}
+    else:
+        w["meta"].setdefault("scans", {})["aws"] = {"at": now_iso(), "regions": regions}
     save_json(st.p_work, w)
     c = collections.Counter(v["status"] for v in res["checks"].values())
-    print(f"AWS scan done (read-only). checks: {dict(c)}  → {os.path.join(st.p_ev, 'aws-scan.json')}")
+    print(f"AWS scan done (read-only). checks: {dict(c)}  → {path}")
+    if label:
+        print(f"  this is the '{label}' account's scan: use it as evidence for organization-wide controls (GuardDuty, Security Hub, Config, "
+              "the organization trail, Identity Center) and say in `evidence` that it comes from that account")
+    else:
+        signs = kensa_scan.security_org_signs(res)
+        if signs and get_path(st.ctx(), "aws.security_setup") != "central":
+            print("  note: security may be run from another account (" + ", ".join(k for k, _ in signs[:4]) + "); `plan` says what to ask")
     denied = [k for k, v in res["checks"].items() if v["status"] == "denied"]
     if denied:
         print("Checks that lacked permission (treated as 'cannot verify' → interview):", ", ".join(denied))
@@ -1530,6 +1577,36 @@ def area_scope():
     return _AREA_SCOPE
 
 
+_AREA_SERVICES = None
+ORG_WIDE_AREAS = {"org", "cloudtrail", "config", "threat-detect", "iam", "root"}   # often run from a security / management account
+
+
+def services_for(it, limit=4):
+    """Concrete AWS services / features (or tools) for an item, from its route areas (routing.json vocab.area_services)."""
+    global _AREA_SERVICES
+    if _AREA_SERVICES is None:
+        _AREA_SERVICES = (assets("routing.json").get("vocab") or {}).get("area_services", {})
+    out = []
+    for a in (it.get("route") or {}).get("areas") or []:
+        for svc in _AREA_SERVICES.get(a, []):
+            if svc not in out:
+                out.append(svc)
+    return out[:limit]
+
+
+def rec_text(it, lang=None, ctx=None):
+    """The recommended action shown in exports: the stored text in ``lang``; the generic 'needs confirmation' placeholder (or nothing,
+    on a △/✗ item) becomes a concrete step that names the AWS services to check."""
+    t = i18n.labels(lang)
+    rec = i18n.localize_stored(it.get("recommendation", ""), lang)
+    svcs = services_for(it)
+    generic = not rec or it.get("recommendation") == i18n.system_text("rec.assumed") or rec == i18n.system_text("rec.assumed", lang or i18n.active())
+    if not svcs or not generic or (not rec and it.get("verdict") not in ("△", "✗")):
+        return rec
+    central = get_path(ctx or {}, "aws.security_setup") == "central" and set((it.get("route") or {}).get("areas") or []) & ORG_WIDE_AREAS
+    return t["rec_check"].format(services=", ".join(svcs)) + (t["rec_check_central"] if central else "")
+
+
 def route_text(it, lang=None):
     t = i18n.labels(lang)
     r = it["route"]
@@ -1543,7 +1620,7 @@ def route_text(it, lang=None):
     return t["tier"][tier(it)] + t["tier_sep"] + " → ".join(parts) + (f" ({r['card']})" if r.get("card") else "")
 
 
-def row_of(it, mask=False, lang=None):
+def row_of(it, mask=False, lang=None, ctx=None):
     """One Checklist / CSV row in the labels of ``lang`` (default: the active language). Stored system texts are shown in that language."""
     t = i18n.labels(lang)
 
@@ -1556,7 +1633,7 @@ def row_of(it, mask=False, lang=None):
         notes = (t["added_in_lens"] + notes).strip()
     return [it["pillar"], it["question_id"], it["question_title"], it["choice_id"], it["best_practice"], it["description"],
             it.get("aws_checkable", ""), v, ch_label(it, lang), t["conf"].get(it.get("confidence"), ""),
-            m(it.get("evidence", "")), m(it.get("org_shape", "")), m(it.get("recommendation", "")), it.get("effort", ""),
+            m(it.get("evidence", "")), m(it.get("org_shape", "")), m(rec_text(it, lang, ctx)), it.get("effort", ""),
             it.get("priority", ""), it.get("owner", ""), it["route"].get("card") or "", route_text(it, lang), m(notes),
             (it.get("evidence_at") or "")[:10]]
 
@@ -1571,6 +1648,7 @@ def item_dict(it, mask=False, lang=None):
     for k in ("evidence", "org_shape", "recommendation", "notes"):
         d[k] = m(i18n.localize_stored(it.get(k, ""), lang))
     d["route"] = {"tier": tier(it), "channels": it["route"]["ch"], "card": it["route"].get("card")}
+    d["services"] = services_for(it)
     return d
 
 
@@ -1659,7 +1737,7 @@ def report_data(w, ctx, items, st, lang, mask):
         rows.append({"pillar": it["pillar"], "question_id": it["question_id"], "question_title": it.get("question_title") or "",
                      "choice_id": it["choice_id"], "best_practice": it.get("best_practice") or it["choice_id"], "vkey": vkey(it),
                      "source": ch_label(it, lang) or "-", "confidence": t["conf"].get(it.get("confidence"), ""),
-                     "evidence": loc(it.get("evidence")), "recommendation": loc(it.get("recommendation")),
+                     "evidence": loc(it.get("evidence")), "recommendation": M(rec_text(it, lang, ctx)), "services": services_for(it),
                      "effort": it.get("effort") or "", "priority": it.get("priority") or "", "owner": M(it.get("owner") or ""),
                      "due": it.get("due") or "", "status": t["status"].get(code, code), "reason": open_reason(it, t) or ""})
     state = st.cards_state()
@@ -1733,7 +1811,7 @@ def cmd_export(a, st):
             wr = csv.writer(f)
             wr.writerow(t["cols"])
             for it in items:
-                wr.writerow([csv_safe(v) for v in row_of(it, a.mask_account_ids, lang)])
+                wr.writerow([csv_safe(v) for v in row_of(it, a.mask_account_ids, lang, ctx)])
         print(f"wrote {a.out}")
         warn_unmasked_export(a)
         return
@@ -1792,7 +1870,7 @@ def cmd_export(a, st):
     ws = wb.create_sheet("Checklist")
     header(ws, t["cols"], [18, 22, 34, 34, 36, 50, 11, 9, 16, 8, 44, 44, 52, 7, 8, 16, 20, 34, 30, 12])
     for it in items:
-        ws.append(row_of(it, a.mask_account_ids, lang))
+        ws.append(row_of(it, a.mask_account_ids, lang, ctx))
     last = ws.max_row
     for row in ws.iter_rows(min_row=2, max_row=last):
         for c in row:
@@ -1885,7 +1963,7 @@ def cmd_export(a, st):
         status = it.get("action_status")
         status_code = (i18n.norm_action_status(status) or status) if status else ACTION_STATUSES[0]    # stored code (or an old Japanese label)
         wsa.append([it.get("priority", ""), it["pillar"], it["question_id"], it["choice_id"], it["best_practice"], it.get("verdict") or t["ap_undetermined"],
-                    (mask_accounts(i18n.localize_stored(it.get("recommendation", ""), lang)) if a.mask_account_ids else i18n.localize_stored(it.get("recommendation", ""), lang)),
+                    (mask_accounts(rec_text(it, lang, ctx)) if a.mask_account_ids else rec_text(it, lang, ctx)),
                     i18n.localize_stored(it.get("org_shape", ""), lang), it.get("effort", ""), it.get("owner", ""), ch_label(it, lang),
                     it.get("due", ""), t["status"].get(status_code, status_code)])
     for row in wsa.iter_rows(min_row=2):
@@ -2155,7 +2233,7 @@ def build_parser():
     s.set_defaults(fn=cmd_context)
 
     s = sp.add_parser("business", help="business-requirement questions (Phase 0)"); bs = s.add_subparsers(dest="biz_cmd", required=True)
-    bs.add_parser("show", help="print the 9 questions with their options and recommendations")
+    bs.add_parser("show", help="print the 10 questions with their options and recommendations")
     x = bs.add_parser("answer", help="record an answer"); x.add_argument("id", help="e.g. B-CRITICALITY"); x.add_argument("--option", help="option key (comma-separated for several)"); x.add_argument("--text", help="free text instead of an option")
     s.set_defaults(fn=cmd_business)
 
@@ -2191,7 +2269,9 @@ def build_parser():
     s.add_argument("--profile"); s.add_argument("--allow-root", action="store_true", help="allow running with root user credentials (not recommended)"); s.add_argument("--region")
     s.add_argument("--for", dest="target", choices=["scan", "wa"], default="scan", help="scan: the profile that reads AWS (aws.profile) / wa: the profile that touches the W-A Tool (aws.wa_profile)")
     s.set_defaults(fn=cmd_auth_check)
-    s = sp.add_parser("scan-aws", help="read-only scan of the live AWS environment"); s.add_argument("--profile"); s.add_argument("--allow-root", action="store_true", help="allow running with root user credentials (not recommended)"); s.add_argument("--regions", help="comma-separated Regions (default: aws.regions in the context)"); s.add_argument("--only", help="comma-separated check ids"); s.add_argument("--limit", type=int, default=200); s.set_defaults(fn=cmd_scan_aws)
+    s = sp.add_parser("scan-aws", help="read-only scan of the live AWS environment"); s.add_argument("--profile"); s.add_argument("--allow-root", action="store_true", help="allow running with root user credentials (not recommended)"); s.add_argument("--regions", help="comma-separated Regions (default: aws.regions in the context)"); s.add_argument("--only", help="comma-separated check ids"); s.add_argument("--limit", type=int, default=200)
+    s.add_argument("--label", help="scan another account, e.g. the security / log archive account: saved as evidence/aws-scan-LABEL.json, apart from this account's scan")
+    s.set_defaults(fn=cmd_scan_aws)
 
     s = sp.add_parser("apply", help="record verdicts (and management fields) from a JSON file"); s.add_argument("file"); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_apply)
 
